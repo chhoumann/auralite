@@ -1,3 +1,5 @@
+import { delay } from "@/utils";
+
 export class FloatingBar {
 	private container: HTMLElement;
 	private bar: HTMLElement;
@@ -25,20 +27,18 @@ export class FloatingBar {
 
 	public show() {
 		this.resetForNewRecording();
-		this.container.style.display = "flex";
-		setTimeout(() => this.container.addClass("visible"), 10);
+		this.container.show();
+		window.setTimeout(() => this.container.addClass("visible"), 10);
 	}
-	public hide(immediate: boolean = false) {
+
+	public hide(immediate = false) {
 		this.container.removeClass("visible");
-		if (immediate) {
-			this.container.style.display = "none";
+		const finishHide = () => {
+			this.container.hide();
 			this.statusContainer.empty();
-		} else {
-			setTimeout(() => {
-				this.container.style.display = "none";
-				this.statusContainer.empty();
-			}, 300);
-		}
+		};
+		if (immediate) finishHide();
+		else window.setTimeout(finishHide, 300);
 	}
 
 	private statusQueue: string[] = [];
@@ -56,10 +56,10 @@ export class FloatingBar {
 		while (this.statusQueue.length > 0) {
 			const status = this.statusQueue.shift();
 			if (status) {
-				this._waveformContainer.style.display = "none";
-				this.statusContainer.style.display = "block";
+				this._waveformContainer.hide();
+				this.statusContainer.show();
 				this.statusContainer.innerHTML = status.replace(/\n/g, "<br>");
-				await new Promise((resolve) => setTimeout(resolve, 500));
+				await delay(500);
 			}
 		}
 
@@ -67,8 +67,8 @@ export class FloatingBar {
 	}
 
 	public resetForNewRecording() {
-		this._waveformContainer.style.display = "block";
-		this.statusContainer.style.display = "none";
+		this._waveformContainer.show();
+		this.statusContainer.hide();
 		this.statusContainer.empty();
 	}
 

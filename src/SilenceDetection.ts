@@ -12,7 +12,7 @@ interface SilenceDetectionEvents {
 export class SilenceDetection extends TypedEvents<SilenceDetectionEvents> {
 	private silenceThreshold: number;
 	private silenceDuration: number;
-	private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+	private silenceTimer: number | null = null;
 	private frame?: number;
 	private analyser: AnalyserNode | null = null;
 
@@ -48,14 +48,14 @@ export class SilenceDetection extends TypedEvents<SilenceDetectionEvents> {
 				this.resetSilenceTimer();
 			}
 
-			this.frame = requestAnimationFrame(checkSilence);
+			this.frame = window.requestAnimationFrame(checkSilence);
 		};
 
-		this.frame = requestAnimationFrame(checkSilence);
+		this.frame = window.requestAnimationFrame(checkSilence);
 	}
 
 	stop() {
-		if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+		if (this.frame !== undefined) window.cancelAnimationFrame(this.frame);
 		this.analyser = null;
 		this.resetSilenceTimer();
 	}
@@ -63,14 +63,14 @@ export class SilenceDetection extends TypedEvents<SilenceDetectionEvents> {
 	private startSilenceTimer() {
 		if (this.silenceTimer) return;
 
-		this.silenceTimer = setTimeout(() => {
+		this.silenceTimer = window.setTimeout(() => {
 			this.trigger("silenceDetected");
 		}, this.silenceDuration);
 	}
 
 	private resetSilenceTimer() {
 		if (this.silenceTimer) {
-			clearTimeout(this.silenceTimer);
+			window.clearTimeout(this.silenceTimer);
 			this.silenceTimer = null;
 		}
 	}

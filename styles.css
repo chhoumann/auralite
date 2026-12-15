@@ -31,22 +31,19 @@
 	border: 1px solid var(--background-modifier-border);
 }
 
-.auralite-waveform-container,
-.auralite-status-container {
+.auralite-waveform-container {
 	width: 100%;
 	height: 40px;
-	display: flex;
-	justify-content: center;
-	align-items: center;
+}
+
+.auralite-waveform-container canvas {
+	display: block;
+	margin: 10px auto 0;
 }
 
 .auralite-status-container {
 	width: 100%;
-	height: auto;
 	min-height: 40px;
-	display: flex;
-	justify-content: center;
-	align-items: center;
 	font-size: 14px;
 	color: var(--text-normal);
 	text-align: center;
