@@ -65,7 +65,7 @@ export class AssistantTask extends Task {
 		this.addEvent(this.aiManager, "error", (error) => {
 			this.floatingBar?.setStatus(`Error: ${error.message}`);
 			this.status = "error";
-			setTimeout(() => this.floatingBar?.hide(), 5000);
+			window.setTimeout(() => this.floatingBar?.hide(), 5000);
 		});
 	}
 

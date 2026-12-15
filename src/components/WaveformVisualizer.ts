@@ -9,8 +9,6 @@ export class WaveformVisualizer {
 		this.canvas = container.createEl("canvas", {
 			attr: { width: "200", height: "40" },
 		});
-		this.canvas.style.display = "block";
-		this.canvas.style.margin = "10px auto 0";
 	}
 
 	start() {
@@ -19,7 +17,7 @@ export class WaveformVisualizer {
 
 	stop() {
 		if (this.animationFrameId !== null) {
-			cancelAnimationFrame(this.animationFrameId);
+			window.cancelAnimationFrame(this.animationFrameId);
 			this.animationFrameId = null;
 		}
 
@@ -27,7 +25,7 @@ export class WaveformVisualizer {
 	}
 
 	private draw = () => {
-		this.animationFrameId = requestAnimationFrame(this.draw);
+		this.animationFrameId = window.requestAnimationFrame(this.draw);
 
 		const bufferLength = this.analyser.frequencyBinCount;
 		const dataArray = new Uint8Array(bufferLength);

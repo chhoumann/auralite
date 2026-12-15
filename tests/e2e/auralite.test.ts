@@ -196,8 +196,9 @@ test.each(["write", "edit"] as const)(
 		const { obsidian, sandbox } = context();
 		const note = action + ".md";
 		const path = sandbox.path(note);
-		await sandbox.write(note, action === "write" ? "" : "Original text", {
-			waitForContent: true,
+		await sandbox.writeNote({
+			path: note,
+			body: action === "write" ? "" : "Original text",
 		});
 		// Close each note before sandbox deletion can reopen a deleted history entry.
 		await obsidian.open({ path, newTab: true });
