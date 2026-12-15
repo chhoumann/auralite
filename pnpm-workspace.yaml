@@ -1,0 +1,2 @@
+# Match Dependabot's seven-day cooldown.
+minimumReleaseAge: 10080

@@ -1,25 +1,15 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, expect, vi, test } from "vitest";
 import { EventEmitter } from "node:events";
 import type { App, PluginManifest } from "obsidian";
 
-Object.assign(globalThis, { __IS_DEV__: false });
-mock.module("@/logging", () => ({
+vi.mock("@/logging", () => ({
 	logger: { debug() {}, info() {}, warn() {}, error() {} },
 }));
 
-mock.module("obsidian", () => ({
-	Plugin: class {
-		app = { workspace: {} };
-		manifest = { id: "auralite", name: "Auralite" };
-		loadData() {
-			return null;
-		}
-		addRibbonIcon() {}
-		addCommand() {}
-		registerDomEvent() {}
-		registerEvent() {}
-		addSettingTab() {}
-	},
+vi.mock("obsidian", async () => ({
+	...(await import("obsidian-test-kit/stub")),
+	// The kit requires a DOM for PluginSettingTab and does not export Events.
+	PluginSettingTab: class {},
 	Events: class {
 		private emitter = new EventEmitter();
 		on(event: string, listener: (...args: unknown[]) => void) {
@@ -33,17 +23,8 @@ mock.module("obsidian", () => ({
 			this.emitter.emit(event, ...args);
 		}
 	},
-	PluginSettingTab: class {},
-	Modal: class {},
-	ItemView: class {},
-	MarkdownView: class {},
-	Notice: class {},
-	TFile: class {},
-	Setting: class {},
-	MarkdownRenderer: {},
-	setIcon() {},
 }));
-mock.module("@/components/FloatingBar", () => ({
+vi.mock("@/components/FloatingBar", () => ({
 	FloatingBar: class {
 		show() {}
 		hide() {}
@@ -51,7 +32,7 @@ mock.module("@/components/FloatingBar", () => ({
 		setStatus() {}
 	},
 }));
-mock.module("@/components/WaveformVisualizer", () => ({
+vi.mock("@/components/WaveformVisualizer", () => ({
 	WaveformVisualizer: class {
 		start() {}
 		stop() {}
@@ -61,14 +42,17 @@ mock.module("@/components/WaveformVisualizer", () => ({
 const { default: AuralitePlugin } = await import("../src/main");
 
 function pluginWithData(data: object | null) {
-	const plugin = new AuralitePlugin({} as App, {} as PluginManifest);
+	const plugin = new AuralitePlugin(
+		{ workspace: {} } as App,
+		{} as PluginManifest,
+	);
 	plugin.loadData = async () => data;
 	return plugin;
 }
 
 test("first run registers settings without an OpenAI API key", async () => {
 	const plugin = pluginWithData(null);
-	const addSettingTab = mock(() => {});
+	const addSettingTab = vi.fn(() => {});
 	plugin.addSettingTab = addSettingTab;
 	await plugin.onload();
 	expect(addSettingTab).toHaveBeenCalledTimes(1);
@@ -76,7 +60,6 @@ test("first run registers settings without an OpenAI API key", async () => {
 
 const originalDevices = navigator.mediaDevices;
 afterEach(() => {
-	mock.restore();
 	Object.assign(navigator, { mediaDevices: originalDevices });
 	Reflect.deleteProperty(globalThis, "MediaRecorder");
 	Reflect.deleteProperty(globalThis, "AudioContext");
@@ -85,11 +68,11 @@ afterEach(() => {
 async function microphone() {
 	const plugin = pluginWithData({ OPENAI_API_KEY: "test" });
 	await plugin.onload();
-	const tracks = [{ stop: mock(() => {}) }, { stop: mock(() => {}) }];
+	const tracks = [{ stop: vi.fn(() => {}) }, { stop: vi.fn(() => {}) }];
 	const stream = { getTracks: () => tracks };
-	const getUserMedia = mock(async () => stream);
+	const getUserMedia = vi.fn(async () => stream);
 	Object.assign(navigator, { mediaDevices: { getUserMedia } });
-	const close = mock(() => {});
+	const close = vi.fn(() => {});
 	Object.assign(globalThis, {
 		MediaRecorder: class extends EventTarget {
 			state = "inactive";
@@ -119,10 +102,10 @@ async function microphone() {
 test("cancelling Transcribe stops every microphone track and closes the audio context", async () => {
 	const { plugin, tracks, close } = await microphone();
 	plugin.toggleTranscribe();
-	await Bun.sleep(0);
+	await Promise.resolve();
 	expect(plugin.getCurrentTask()?.status).toBe("started");
 	plugin.cancelOngoingOperation();
-	expect(plugin.isBusy()).toBeFalse();
+	expect(plugin.isBusy()).toBe(false);
 	for (const track of tracks)
 		expect(
 			track.stop,
@@ -138,7 +121,7 @@ test("cancelling during permission prompt releases a late microphone stream", as
 	plugin.toggleTranscribe();
 	plugin.cancelOngoingOperation();
 	permission.resolve(stream);
-	await Bun.sleep(0);
+	await Promise.resolve();
 	for (const track of tracks)
 		expect(
 			track.stop,
@@ -146,20 +129,88 @@ test("cancelling during permission prompt releases a late microphone stream", as
 		).toHaveBeenCalledTimes(1);
 });
 
-test("retired global and per-action chat models migrate while valid selections survive", async () => {
-	const plugin = pluginWithData({
-		OPENAI_MODEL: "o3",
-		TRANSCRIPTION_MODEL: "whisper-1",
-		actionModels: { write: "gpt-4.1-nano", edit: "gpt-4o-mini" },
+test.each([
+	"gpt-4o",
+	"gpt-4o-mini",
+	"gpt-4.1",
+	"gpt-4.1-mini",
+	"gpt-4.1-nano",
+	"o4-mini",
+	"o3",
+	"o3-mini",
+	"o1",
+	"o1-mini",
+	"gpt-4o-2024-08-06",
+])(
+	"persists retired chat model %s in global and action selections as Luna",
+	async (model) => {
+		const data = {
+			OPENAI_MODEL: model,
+			actionModels: { write: model, edit: "custom" },
+			OPENAI_API_KEY: "key",
+			unknown: 42,
+		};
+		const plugin = pluginWithData(data);
+		const save = vi.spyOn(plugin, "saveData");
+		await plugin.loadSettings();
+		expect(plugin.settings.OPENAI_MODEL, "legacy global model survived").toBe(
+			"gpt-6-luna",
+		);
+		expect(save).toHaveBeenCalledExactlyOnceWith({
+			...data,
+			OPENAI_MODEL: "gpt-6-luna",
+			actionModels: { write: "gpt-6-luna", edit: "custom" },
+		});
+	},
+);
+
+test.each([
+	"whisper-1",
+	"gpt-4o-transcribe",
+	"gpt-4o-mini-transcribe",
+	"gpt-4o-mini-transcribe-2025-12-15",
+])("persists retiring transcription model %s on its own", async (model) => {
+	const plugin = pluginWithData({ TRANSCRIPTION_MODEL: model });
+	const save = vi.spyOn(plugin, "saveData");
+	await plugin.loadSettings();
+	expect(
+		plugin.settings.TRANSCRIPTION_MODEL,
+		"retiring transcription model survived",
+	).toBe("gpt-transcribe");
+	expect(save).toHaveBeenCalledExactlyOnceWith({
+		TRANSCRIPTION_MODEL: "gpt-transcribe",
+	});
+});
+
+test("an action model alone triggers a single migration across reloads", async () => {
+	const plugin = pluginWithData({ actionModels: { write: "gpt-4.1-mini" } });
+	const save = vi.spyOn(plugin, "saveData").mockImplementation(async (data) => {
+		plugin.loadData = async () => data;
 	});
 	await plugin.loadSettings();
-	expect<string>(plugin.settings.OPENAI_MODEL, "retired global model").toBe(
-		"gpt-6-luna",
-	);
-	expect<Record<string, string> | undefined>(
-		plugin.settings.actionModels,
-	).toEqual({ write: "gpt-6-luna", edit: "gpt-4o-mini" });
-	expect(plugin.settings.TRANSCRIPTION_MODEL).toBe("whisper-1");
+	await plugin.loadSettings();
+	expect(save).toHaveBeenCalledExactlyOnceWith({
+		actionModels: { write: "gpt-6-luna" },
+	});
+});
+
+test("a failed migration write still loads usable models", async () => {
+	const plugin = pluginWithData({ OPENAI_MODEL: "gpt-4o" });
+	vi.spyOn(plugin, "saveData").mockRejectedValue(new Error("read only"));
+	await plugin.onload();
+	expect(plugin.settings.OPENAI_MODEL).toBe("gpt-6-luna");
+});
+
+test.each([
+	null,
+	{ OPENAI_MODEL: "gpt-6-luna", TRANSCRIPTION_MODEL: "gpt-transcribe" },
+	{ OPENAI_MODEL: "custom", TRANSCRIPTION_MODEL: "custom-stt" },
+])("does not rewrite unaffected settings %j", async (data) => {
+	const plugin = pluginWithData(data);
+	const save = vi.spyOn(plugin, "saveData");
+	await plugin.loadSettings();
+	expect(save).not.toHaveBeenCalled();
+	expect(plugin.settings).toMatchObject(data ?? {});
 });
 
 test("failed recorder construction releases tracks and clears the active task", async () => {
@@ -172,8 +223,8 @@ test("failed recorder construction releases tracks and clears the active task", 
 		},
 	});
 	plugin.toggleTranscribe();
-	await Bun.sleep(0);
-	expect(plugin.isBusy()).toBeFalse();
+	await Promise.resolve();
+	expect(plugin.isBusy()).toBe(false);
 	for (const track of tracks) expect(track.stop).toHaveBeenCalledTimes(1);
 });
 
@@ -211,18 +262,18 @@ function structuredReply(value: unknown) {
 
 test("structured requests keep strict output schema, descriptions, nullable fields and model override", async () => {
 	const ai = await assistant();
-	const http = spyOn(globalThis, "fetch").mockResolvedValue(
-		structuredReply(note),
-	);
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(structuredReply(note));
 	expect(
 		await ai.createStructuredChatCompletion(
 			CreateNoteAction.inputSchema,
 			[{ role: "user", content: "new note" }],
-			"gpt-4o",
+			"custom-model",
 		),
 	).toEqual(note);
 	const payload = JSON.parse(String(http.mock.calls[0][1]?.body));
-	expect(payload.model).toBe("gpt-4o");
+	expect(payload.model).toBe("custom-model");
 	expect(payload.response_format).toMatchObject({
 		type: "json_schema",
 		json_schema: {
@@ -251,24 +302,31 @@ test.each([
 	{ noteName: "missing fields" },
 ])("invalid structured model output is rejected locally %j", async (value) => {
 	const ai = await assistant();
-	spyOn(globalThis, "fetch").mockResolvedValue(structuredReply(value));
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(structuredReply(value));
 	await expect(
 		ai.createStructuredChatCompletion(CreateNoteAction.inputSchema, []),
 	).rejects.toThrow();
 });
 
-test("prediction is only sent for models that support it", async () => {
-	const ai = await assistant();
-	const http = spyOn(globalThis, "fetch")
-		.mockResolvedValueOnce(structuredReply(note))
-		.mockResolvedValueOnce(structuredReply(note));
-	await ai.createOpenAIChatCompletion([], "before");
-	await ai.createOpenAIChatCompletion([], "before", "gpt-4.1");
-	expect(JSON.parse(String(http.mock.calls[0][1]?.body))).not.toHaveProperty(
-		"prediction",
+test("migrated edit requests never send unsupported predictions", async () => {
+	const plugin = pluginWithData({
+		OPENAI_API_KEY: "test",
+		actionModels: { edit: "gpt-4.1" },
+		USE_EDIT_MODE_BY_DEFAULT: true,
+	});
+	await plugin.onload();
+	const ai = new AIManager(
+		plugin,
+		["edit"],
+		new OpenAIClient(() => plugin.settings.OPENAI_API_KEY),
+		plugin.contextBuilder,
 	);
-	expect(JSON.parse(String(http.mock.calls[1][1]?.body)).prediction).toEqual({
-		type: "content",
-		content: "before",
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(structuredReply(note));
+	await ai.createOpenAIChatCompletion([], ai.getModelForAction("edit"));
+	expect(JSON.parse(String(http.mock.calls[0][1]?.body))).toEqual({
+		model: "gpt-6-luna",
+		messages: [],
 	});
 });

@@ -1,0 +1,19 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"sortPackageJson": false,
+	"useTabs": true,
+	"tabWidth": 2,
+	"printWidth": 80,
+	"ignorePatterns": [
+		".obsidian-e2e-*/**",
+		".release-toolkit/**",
+		"main.js",
+		"styles.css",
+		"pnpm-lock.yaml",
+		"manifest*.json",
+		"versions.json",
+		"**/*.md",
+		"docs/**",
+		".github/**"
+	]
+}

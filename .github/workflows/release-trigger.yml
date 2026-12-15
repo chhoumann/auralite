@@ -1,0 +1,36 @@
+name: Trigger release
+
+on:
+    pull_request_target: # zizmor: ignore[dangerous-triggers] Only the pinned toolkit is checked out, never PR code.
+        types: [closed]
+    workflow_dispatch:
+        inputs:
+            pr-number:
+                description: "Merged release PR number to re-validate"
+                required: true
+                type: string
+permissions: {}
+
+concurrency:
+    group: release-trigger
+    cancel-in-progress: false
+
+jobs:
+    validate:
+        if: >-
+            github.event_name == 'workflow_dispatch' ||
+            (github.event.pull_request.merged == true &&
+             github.event.pull_request.base.ref == 'master' &&
+             startsWith(github.event.pull_request.head.ref, 'release/'))
+        permissions:
+            actions: write
+            contents: write
+            pull-requests: read
+        uses: chhoumann/obsidian-plugin-workflows/.github/workflows/release-validate.yml@c22faa97c2c9b2af659810917960b7ee9adaf41b # v5.1.0
+        with:
+            pr-number: ${{ github.event.pull_request.number || inputs.pr-number }}
+            plugin-name: auralite
+            package-manager: pnpm
+            default-branch: master
+            release-bot-app-slug: auralite-release-bot
+            release-workflow: release.yml

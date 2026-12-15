@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { extractUpdatedContent, mergeEdit } from "../src/editContent";
 
 const response = `<thinking>Rename the title.</thinking>

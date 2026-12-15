@@ -13,7 +13,6 @@ export class TypedEvents<T> extends Events {
 	// @ts-expect-error
 	override on<K extends keyof T>(
 		event: K,
-		// biome-ignore lint/suspicious/noExplicitAny: Allow any type in this file
 		callback: T[K] extends (...args: any[]) => void ? T[K] : never,
 		ctx?: unknown,
 	): EventRef {
@@ -23,7 +22,6 @@ export class TypedEvents<T> extends Events {
 	// @ts-expect-error
 	override off<K extends keyof T>(
 		event: K,
-		// biome-ignore lint/suspicious/noExplicitAny: Allow any type in this file
 		callback: T[K] extends (...args: any[]) => void ? T[K] : never,
 	): void {
 		super.off(event as string, callback);

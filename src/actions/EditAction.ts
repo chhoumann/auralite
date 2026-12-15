@@ -4,8 +4,6 @@ import * as z from "zod/mini";
 import { DiffReviewView } from "@/components/DiffReviewView";
 import { extractUpdatedContent, mergeEdit } from "@/editContent";
 import { logger } from "@/logging";
-import type { ChatMessage } from "@/openai";
-import { renderTemplate } from "@/TemplateEngine";
 import { removeWhitespace } from "@/utils";
 import { Action, type ActionContext } from "./Action";
 
@@ -132,7 +130,7 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 						try {
 							await this.applyChanges(updatedContent, context);
 							resolve(EditActionStatus.APPLIED);
-						} catch (_e) {
+						} catch {
 							resolve(EditActionStatus.ERROR);
 						}
 					})();
@@ -141,6 +139,7 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 					resolve(EditActionStatus.REJECTED);
 				},
 			);
+			context.ai.trigger("editReviewStarted");
 			leaf.open(view);
 		});
 
@@ -180,41 +179,5 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 		});
 
 		await context.app.vault.modify(this.file, merged);
-	}
-
-	/**
-	 * Override the execute method to handle edit mode
-	 */
-	override async execute(context: ActionContext): Promise<void> {
-		await this.preExecute(context);
-
-		if (context.abortSignal.aborted) {
-			throw new Error("Action cancelled");
-		}
-
-		// Check if edit mode is enabled
-		const useEditMode = context.results.get("useEditMode") === true;
-		const prompt = renderTemplate(this.systemPrompt, context.results);
-
-		const msgs: ChatMessage[] = [
-			{ role: "system", content: prompt },
-			{
-				role: "system",
-				content: `## Context:\n${JSON.stringify(Object.fromEntries(context.results))}`,
-			},
-		];
-
-		logger.debug("EditAction executing", {
-			useEditMode,
-			messages: msgs,
-			fileContent: this.fileContent,
-		});
-
-		const response = await context.ai.createOpenAIChatCompletion(
-			msgs,
-			useEditMode ? this.fileContent : undefined,
-			context.model,
-		);
-		await this.performAction(response, context);
 	}
 }

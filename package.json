@@ -1,40 +1,48 @@
 {
-  "name": "auralite",
-  "version": "1.6.2",
-  "author": "Christian Bager Bach Houmann",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/chhoumann/auralite.git"
-  },
-  "main": "main.js",
-  "devDependencies": {
-    "@biomejs/biome": "2.6.9",
-    "@codemirror/state": "6.7.6",
-    "@codemirror/view": "6.43.13",
-    "@semantic-release/git": "11.0.1",
-    "@types/bun": "1.4.5",
-    "esbuild": "0.28.2",
-    "obsidian": "1.14.4",
-    "semantic-release": "26.0.1",
-    "typescript": "7.0.2"
-  },
-  "description": "",
-  "license": "MIT",
-  "scripts": {
-    "dev": "bun ./esbuild.config.mjs",
-    "build": "bun ./esbuild.config.mjs production",
-    "test": "bun test",
-    "lint": "biome lint .",
-    "format": "biome format . --write",
-    "check": "biome check --write . && bun run type-check",
-    "type-check": "tsc --noEmit",
-    "version": "bun ./version-bump.ts && bun run build && git add manifest.json versions.json",
-    "semantic-release": "semantic-release"
-  },
-  "type": "commonjs",
-  "dependencies": {
-    "@codemirror/merge": "6.12.3",
-    "node-diff3": "4.0.0",
-    "zod": "4.6.7"
-  }
+	"name": "auralite",
+	"version": "1.6.2",
+	"author": "Christian Bager Bach Houmann",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/chhoumann/auralite.git"
+	},
+	"main": "main.js",
+	"devDependencies": {
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.43.13",
+		"@types/node": "24.19.4",
+		"obsidian": "1.16.0",
+		"obsidian-e2e": "0.15.0",
+		"obsidian-test-kit": "0.2.0",
+		"oxfmt": "0.82.0",
+		"oxlint": "1.97.0",
+		"typescript": "7.0.2",
+		"vite": "8.4.2",
+		"vitest": "5.1.2"
+	},
+	"description": "",
+	"license": "MIT",
+	"scripts": {
+		"dev": "vite build --watch --mode development",
+		"build": "pnpm run typecheck && vite build",
+		"typecheck": "tsc --noEmit",
+		"lint": "oxlint --deny-warnings --report-unused-disable-directives && oxfmt --check",
+		"format": "oxfmt",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"test:e2e": "vitest run --config vitest.e2e.config.mts",
+		"obsidian:e2e": "obsidian-e2e run",
+		"start:e2e-obsidian": "obsidian-e2e start",
+		"stop:e2e-obsidian": "obsidian-e2e stop"
+	},
+	"type": "commonjs",
+	"dependencies": {
+		"@codemirror/merge": "6.12.3",
+		"node-diff3": "4.0.0",
+		"zod": "4.6.7"
+	},
+	"packageManager": "pnpm@12.14.0+sha512.c18ba6d87993d3d164cb5e8948f32b2c06ee854487e06cd8d86781342fb3e5bb4634367034711e86802baa9c37bea906ce1929ad08d70884c97d801df13389a6",
+	"engines": {
+		"node": ">=24"
+	}
 }

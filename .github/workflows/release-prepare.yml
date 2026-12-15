@@ -1,0 +1,46 @@
+name: Prepare release
+
+on:
+    workflow_run: # zizmor: ignore[dangerous-triggers] Only successful pushes to master reach the pinned head check.
+        workflows: ["CI"]
+        types: [completed]
+    workflow_dispatch:
+        inputs:
+            targetSha:
+                description: "Commit SHA to plan from (defaults to the default-branch head)"
+                required: false
+                type: string
+            dryRun:
+                description: "Plan only: compute the version and notes, open no release PR"
+                required: false
+                type: boolean
+                default: false
+
+permissions: {}
+
+concurrency:
+    group: release-prepare
+    cancel-in-progress: false
+
+jobs:
+    prepare:
+        if: >-
+            github.event_name == 'workflow_dispatch' ||
+            (github.event.workflow_run.conclusion == 'success' &&
+             github.event.workflow_run.event == 'push' &&
+             github.event.workflow_run.head_branch == 'master')
+        permissions:
+            contents: read
+        uses: chhoumann/obsidian-plugin-workflows/.github/workflows/release-prepare.yml@c22faa97c2c9b2af659810917960b7ee9adaf41b # v5.1.0
+        with:
+            plugin-name: auralite
+            package-manager: pnpm
+            release-policy: '[{"scope":"deps","type":"build","release":"patch"}]'
+            default-branch: master
+            node-version: "24"
+            target-sha: ${{ github.event.workflow_run.head_sha || inputs.targetSha }}
+            release-bot-app-slug: auralite-release-bot
+            client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+            dry-run: ${{ inputs.dryRun == true }}
+        secrets:
+            release-app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

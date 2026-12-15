@@ -20,10 +20,7 @@ To update the plugin later, use the command `BRAT: Check for updates to all beta
 
 ### Option 2: Manual Installation
 
-For those who prefer manual installation, a beta-beta version is available.
-
 1. Download the latest release from the [GitHub releases page](https://github.com/chhoumann/auralite/releases). You should download the `manifest.json`, `main.js` and `styles.css` files.
-    1. You can also download the beta version, noted by `-beta.x` in the release name. Beta releases are not guaranteed to be stable, but have the latest features.
 2. Move the files into your Obsidian vault's plugins folder, in a designated folder for the plugin. If you call the folder `auralite`, the files should be in `<your_vault>/.obsidian/plugins/auralite/`.
 3. Go to Settings > Community plugins.
 4. Refresh the plugin list.

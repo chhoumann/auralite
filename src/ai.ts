@@ -17,6 +17,7 @@ interface AIManagerEvents {
 	transcriptionComplete: (transcription: string) => void;
 	actionPlanned: (action: string, contexts: string[]) => void;
 	actionExecutionStarted: (action: string) => void;
+	editReviewStarted: () => void;
 	actionExecutionComplete: (action: string) => void;
 	processingComplete: () => void;
 	error: (error: Error) => void;
@@ -159,13 +160,6 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 									.join("\n")}`,
 							),
 						),
-					useEditMode: z
-						.nullable(z.boolean())
-						.check(
-							z.describe(
-								"Whether to use the edit mode for faster completions. Only set to true if this involves editing an existing file with moderate to substantial changes. Use null if unsure.",
-							),
-						),
 				});
 
 				const actionResult = await this.createStructuredChatCompletion(
@@ -205,12 +199,6 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 					this.plugin.actionManager.getAction(actionResult.action)?.description,
 				);
 				input.set("userInput", userInput);
-
-				input.set(
-					"useEditMode",
-					actionResult.useEditMode ??
-						this.plugin.settings.USE_EDIT_MODE_BY_DEFAULT,
-				);
 
 				logger.debug("input", { input });
 
@@ -255,11 +243,9 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 
 	async createOpenAIChatCompletion(
 		messages: ChatMessage[],
-		predictedContent?: string,
 		modelOverride?: string,
 	) {
 		return this.complete(messages, modelOverride, {
-			prediction: predictedContent,
 			parse: (text) => text,
 		});
 	}
@@ -269,7 +255,6 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 		modelOverride: string | undefined,
 		options: {
 			schema?: object;
-			prediction?: string;
 			parse: (content: string) => T;
 		},
 	): Promise<T> {
@@ -279,15 +264,6 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 		const operation = options.schema
 			? "structured_completion"
 			: "chat_completion";
-		// Predicted outputs are only supported on the GPT-4o and GPT-4.1 families.
-		const prediction = [
-			"gpt-4o",
-			"gpt-4o-mini",
-			"gpt-4.1",
-			"gpt-4.1-mini",
-		].includes(model)
-			? options.prediction
-			: undefined;
 		return withTelemetry(
 			operation,
 			model,
@@ -303,7 +279,6 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 					model,
 					signal,
 					schema: options.schema,
-					prediction,
 				});
 				const parsed = options.parse(response.content);
 				telemetry.finishRecording(requestId, {
@@ -319,7 +294,6 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 				return parsed;
 			},
 			() => ({
-				editMode: !!prediction,
 				requestPayload: telemetry.isDebugMode() ? { messages } : undefined,
 			}),
 		);

@@ -1,12 +1,10 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { expect, vi, test } from "vitest";
 import { type ChatMessage, OpenAIClient } from "../src/openai";
-
-afterEach(() => mock.restore());
 
 const client = new OpenAIClient(() => "test-key");
 const messages: ChatMessage[] = [{ role: "user", content: "Edit my note" }];
 const chat = {
-	model: "gpt-4.1",
+	model: "gpt-6-luna",
 	messages,
 	signal: new AbortController().signal,
 };
@@ -22,7 +20,9 @@ function completion(content: string) {
 test("no key means no HTTP request, and the next call uses the updated setting", async () => {
 	let key = "  ";
 	const api = new OpenAIClient(() => key);
-	const http = spyOn(globalThis, "fetch").mockResolvedValue(completion("ok"));
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(completion("ok"));
 	await expect(api.complete(chat)).rejects.toThrow("API key");
 	expect(http).not.toHaveBeenCalled();
 	key = "  updated  ";
@@ -42,33 +42,34 @@ test("no key means no HTTP request, and the next call uses the updated setting",
 	});
 });
 
-test("prediction is sent as content, and usage is retained", async () => {
+test("completion usage is retained", async () => {
 	const usage = { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 };
-	const http = spyOn(globalThis, "fetch").mockResolvedValue(
-		Response.json({ choices: [{ message: { content: "new text" } }], usage }),
-	);
-	expect(await client.complete({ ...chat, prediction: "old text" })).toEqual({
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(
+			Response.json({ choices: [{ message: { content: "new text" } }], usage }),
+		);
+	expect(await client.complete(chat)).toEqual({
 		content: "new text",
 		usage,
 	});
 	expect(JSON.parse(String(http.mock.calls[0][1]?.body))).toEqual({
 		model: chat.model,
 		messages,
-		prediction: { type: "content", content: "old text" },
 	});
 });
 
 test("upload preserves filename, bytes and model, leaving multipart boundary to fetch", async () => {
-	const http = spyOn(globalThis, "fetch").mockResolvedValue(
-		Response.json({ text: "hello" }),
-	);
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(Response.json({ text: "hello" }));
 	expect(await client.transcribe("gpt-transcribe", audio, chat.signal)).toBe(
 		"hello",
 	);
 	const [url, options] = http.mock.calls[0];
 	expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
 	expect(options?.signal).toBe(chat.signal);
-	expect(new Headers(options?.headers).has("Content-Type")).toBeFalse();
+	expect(new Headers(options?.headers).has("Content-Type")).toBe(false);
 	const body = options?.body as FormData;
 	expect(body.get("model")).toBe("gpt-transcribe");
 	const file = body.get("file") as File;
@@ -79,14 +80,14 @@ test("upload preserves filename, bytes and model, leaving multipart boundary to 
 });
 
 test("malformed transcription is not returned as text", async () => {
-	spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ text: 42 }));
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ text: 42 }));
 	await expect(
 		client.transcribe("whisper-1", audio, chat.signal),
 	).rejects.toThrow("transcription");
 });
 
 test("authentication errors exclude server-supplied secrets", async () => {
-	spyOn(globalThis, "fetch").mockResolvedValue(
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(
 		Response.json({ error: { message: "test-key" } }, { status: 401 }),
 	);
 	await expect(client.complete(chat)).rejects.toThrow(
@@ -96,12 +97,12 @@ test("authentication errors exclude server-supplied secrets", async () => {
 
 test("aborting an upload reaches fetch and preserves AbortError", async () => {
 	const controller = new AbortController();
-	const http = spyOn(globalThis, "fetch").mockRejectedValue(
-		new DOMException("cancelled", "AbortError"),
-	);
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockRejectedValue(new DOMException("cancelled", "AbortError"));
 	const result = client.transcribe("whisper-1", audio, controller.signal);
 	controller.abort();
-	expect(http.mock.calls[0][1]?.signal?.aborted).toBeTrue();
+	expect(http.mock.calls[0][1]?.signal?.aborted).toBe(true);
 	await expect(result).rejects.toMatchObject({ name: "AbortError" });
 });
 
@@ -111,7 +112,7 @@ test.each([
 	[{ finish_reason: "content_filter" }, "filtered"],
 	[{ message: { content: 1 } }, "Missing"],
 ] as const)("rejects unusable completion %j", async (choice, reason) => {
-	spyOn(globalThis, "fetch").mockResolvedValue(
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(
 		Response.json({ choices: [choice] }),
 	);
 	await expect(client.complete(chat)).rejects.toThrow(reason);
@@ -121,7 +122,7 @@ const delta = (content: string) =>
 	`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\r\n\r\n`;
 
 test("streams UTF-8 across split characters and frames, then closes the reader on DONE", async () => {
-	const cancel = mock(() => {});
+	const cancel = vi.fn(() => {});
 	const bytes = new TextEncoder().encode(
 		': keep-alive\r\n\r\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\n' +
 			delta("Æ🎤") +
@@ -134,7 +135,9 @@ test("streams UTF-8 across split characters and frames, then closes the reader o
 		},
 		cancel,
 	});
-	const http = spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response(body));
 	expect(await Array.fromAsync(client.stream(chat))).toEqual(["Æ🎤", " note"]);
 	expect(JSON.parse(String(http.mock.calls[0][1]?.body))).toEqual({
 		model: chat.model,
@@ -146,7 +149,7 @@ test("streams UTF-8 across split characters and frames, then closes the reader o
 
 test("abort stops even already buffered deltas", async () => {
 	const controller = new AbortController();
-	spyOn(globalThis, "fetch").mockResolvedValue(
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(
 		new Response(`${delta("first")}${delta("second")}data: [DONE]\n\n`),
 	);
 	const stream = client.stream({ ...chat, signal: controller.signal });
@@ -165,6 +168,6 @@ test.each([
 		"truncated",
 	],
 ])("rejects broken stream %j", async (body, reason) => {
-	spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
 	await expect(Array.fromAsync(client.stream(chat))).rejects.toThrow(reason);
 });

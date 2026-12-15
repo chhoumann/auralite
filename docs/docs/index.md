@@ -8,9 +8,7 @@ Here are the main features and how to use them:
 
 ## AI Assistant
 
-The assistant uses `gpt-6-luna` on new installs and replaces retired models when you upgrade. If you use `gpt-4.1`, `gpt-4.1-mini`, `gpt-4o` or `gpt-4o-mini`, switch to `gpt-6-luna` before [January 14, 2027](https://developers.openai.com/api/docs/deprecations). Check both **OpenAI Model** and **Advanced: Per-Action Model Selection** in Auralite settings.
-
-You can still review edits before applying them. The optional [predicted output](https://developers.openai.com/api/docs/guides/predicted-outputs) optimization only applies to the older models.
+Auralite automatically switches retired chat models and the GPT-4.1 and GPT-4o models [retiring on January 14, 2027](https://developers.openai.com/api/docs/deprecations) to `gpt-6-luna`. This applies to the global model and overrides for individual actions. You can still review edits before applying them. The predicted output setting only worked with the older models and has been removed.
 
 ### Toggle AI Assistant Listening
 
@@ -64,9 +62,9 @@ It can even update the note's frontmatter, such as the title and tags. You just 
 
 Auralite can help you transform raw transcriptions into well-formatted text.
 
-### Transcription Model Selection
+### Transcription model
 
-Choose **Settings → Auralite → Transcription Model** to change how Auralite transcribes recordings. New installs use `gpt-transcribe`. If you already use `whisper-1`, `gpt-4o-transcribe` or `gpt-4o-mini-transcribe`, Auralite keeps your selection when you upgrade. Switch to `gpt-transcribe` before [OpenAI retires those models on February 26, 2027](https://developers.openai.com/api/docs/deprecations).
+Auralite automatically switches `whisper-1`, `gpt-4o-transcribe` and `gpt-4o-mini-transcribe` to `gpt-transcribe` when you upgrade, before [OpenAI retires those models on February 26, 2027](https://developers.openai.com/api/docs/deprecations).
 
 [OpenAI accepts recordings up to 25 MB](https://developers.openai.com/api/docs/guides/speech-to-text). Auralite inserts the transcript without timestamps or speaker labels.
 
