@@ -8,7 +8,9 @@ Here are the main features and how to use them:
 
 ## AI Assistant
 
-The AI Assistant is your always-ready companion in your Obsidian vault, eager to help with various tasks.
+The assistant uses `gpt-6-luna` on new installs and replaces retired models when you upgrade. If you use `gpt-4.1`, `gpt-4.1-mini`, `gpt-4o` or `gpt-4o-mini`, switch to `gpt-6-luna` before [January 14, 2027](https://developers.openai.com/api/docs/deprecations). Check both **OpenAI Model** and **Advanced: Per-Action Model Selection** in Auralite settings.
+
+You can still review edits before applying them. The optional [predicted output](https://developers.openai.com/api/docs/guides/predicted-outputs) optimization only applies to the older models.
 
 ### Toggle AI Assistant Listening
 
@@ -64,35 +66,9 @@ Auralite can help you transform raw transcriptions into well-formatted text.
 
 ### Transcription Model Selection
 
-Auralite now supports three transcription models from OpenAI. You can select which model to use in the plugin settings:
+Choose **Settings → Auralite → Transcription Model** to change how Auralite transcribes recordings. New installs use `gpt-transcribe`. If you already use `whisper-1`, `gpt-4o-transcribe` or `gpt-4o-mini-transcribe`, Auralite keeps your selection when you upgrade. Switch to `gpt-transcribe` before [OpenAI retires those models on February 26, 2027](https://developers.openai.com/api/docs/deprecations).
 
-- **whisper-1** (default):
-  - OpenAI's original open-source model.
-  - Fastest response time and generally most reliable for short messages and English.
-  - Tends to be more accurate for short, clear audio, and less likely to drop words at the start/end.
-  - Open-source and widely used, but may be less accurate for some non-English languages.
-- **gpt-4o-transcribe**:
-  - Newer, closed-source model from OpenAI.
-  - Claims improved accuracy, especially for languages where Whisper struggled.
-  - May drop words at the start/end of short messages, and is generally slower than whisper-1.
-  - No support for word-level timestamps or speaker recognition.
-  - Good for developers already using OpenAI's ecosystem and for cost-effective transcription.
-- **gpt-4o-mini-transcribe**:
-  - A lighter, more affordable version of gpt-4o-transcribe.
-  - Lower cost, but may be less accurate than the full gpt-4o-transcribe model.
-  - Useful for bulk or cost-sensitive use cases where perfect accuracy is not required.
-
-**Limitations (all models):**
-- Maximum file size: 25MB
-- No word-level timestamps or speaker diarization
-- Closed-source models (gpt-4o-*) may have privacy implications and less customizability
-
-**How to choose:**
-- For best speed and reliability, especially for short English audio, use **whisper-1**.
-- For improved accuracy in non-English languages, try **gpt-4o-transcribe**.
-- For lowest cost, use **gpt-4o-mini-transcribe**.
-
-You can change the transcription model in the Auralite plugin settings at any time.
+[OpenAI accepts recordings up to 25 MB](https://developers.openai.com/api/docs/guides/speech-to-text). Auralite inserts the transcript without timestamps or speaker labels.
 
 ### Transcribe
 
