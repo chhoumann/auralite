@@ -1,6 +1,7 @@
 import { afterEach, expect, vi, test } from "vitest";
 import { EventEmitter } from "node:events";
-import type { App, PluginManifest } from "obsidian";
+import { App } from "obsidian";
+import manifest from "../manifest.json";
 
 vi.mock("@/logging", () => ({
 	logger: { debug() {}, info() {}, warn() {}, error() {} },
@@ -42,10 +43,7 @@ vi.mock("@/components/WaveformVisualizer", () => ({
 const { default: AuralitePlugin } = await import("../src/main");
 
 function pluginWithData(data: object | null) {
-	const plugin = new AuralitePlugin(
-		{ workspace: {} } as App,
-		{} as PluginManifest,
-	);
+	const plugin = new AuralitePlugin(new App(), manifest);
 	plugin.loadData = async () => data;
 	return plugin;
 }
