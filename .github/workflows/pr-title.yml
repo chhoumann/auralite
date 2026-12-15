@@ -1,0 +1,14 @@
+name: PR Title
+
+on:
+    pull_request_target: # zizmor: ignore[dangerous-triggers] Reads title metadata only, no checkout.
+        types: [opened, edited, synchronize, reopened]
+
+permissions:
+    pull-requests: read
+
+jobs:
+    pr-title:
+        uses: chhoumann/obsidian-plugin-workflows/.github/workflows/pr-title.yml@c22faa97c2c9b2af659810917960b7ee9adaf41b # v5.1.0
+        permissions:
+            pull-requests: read

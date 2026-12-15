@@ -5,7 +5,8 @@ import { AudioRecorder } from "./AudioRecorder";
 import {
 	type AuralitePluginSettings,
 	AuraliteSettingsTab,
-	loadPluginSettings,
+	DEFAULT_SETTINGS,
+	migrateModels,
 } from "./AuraliteSettingsTab";
 import { ActionManager } from "./actions/ActionManager";
 import { CreateNoteAction } from "./actions/CreateNoteAction";
@@ -161,8 +162,22 @@ export default class AuralitePlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		const data = await this.loadData();
-		this.settings = loadPluginSettings(data);
+		const data = (await this.loadData()) ?? {};
+		const changes = migrateModels(data);
+		const saved = { ...data, ...changes };
+		this.settings = {
+			...DEFAULT_SETTINGS,
+			...saved,
+			actionModels: { ...saved.actionModels },
+		};
+		if (Object.keys(changes).length) {
+			try {
+				// Persist only the migrated fields without rewriting telemetry or filling defaults.
+				await this.saveData(saved);
+			} catch {
+				logger.warn("Could not save updated models. Will retry on next load.");
+			}
+		}
 
 		// Load telemetry data if available
 		if (data?.telemetryData) {
@@ -177,8 +192,6 @@ export default class AuralitePlugin extends Plugin {
 		// Add telemetry data to the settings object for persistence
 		if (this.settings.TELEMETRY_ENABLED) {
 			await telemetry.saveTokenUsage((telemetryData) => {
-				// Using bracket notation to avoid TypeScript index signature error
-				// biome-ignore lint/complexity/useLiteralKeys: noPropertyAccessFromIndexSignature requires bracket access
 				dataToSave["telemetryData"] = telemetryData;
 				return this.saveData(dataToSave);
 			});

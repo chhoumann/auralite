@@ -177,3 +177,7 @@ dist
 .wrangler/
 docs/venv
 docs/site
+
+.obsidian-e2e-*/
+.release-toolkit/
+main.js

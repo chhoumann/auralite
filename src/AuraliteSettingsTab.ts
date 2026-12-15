@@ -1,38 +1,20 @@
 import { type App, PluginSettingTab, Setting } from "obsidian";
 import type AuralitePlugin from "./main";
 
-const models = [
-	"gpt-6-luna",
-	"gpt-4.1",
-	"gpt-4.1-mini",
-	"gpt-4o",
-	"gpt-4o-mini",
-] as const;
-const transcriptionModels = [
-	"gpt-transcribe",
-	"whisper-1",
-	"gpt-4o-transcribe",
-	"gpt-4o-mini-transcribe",
-] as const;
-
-type OpenAIModel = (typeof models)[number];
-type TranscriptionModel = (typeof transcriptionModels)[number];
-
 export interface AuralitePluginSettings {
 	OPENAI_API_KEY: string;
-	OPENAI_MODEL: OpenAIModel;
+	OPENAI_MODEL: string;
 	SILENCE_DETECTION_ENABLED: boolean;
 	SILENCE_DURATION: number;
 	SAVE_AUDIO_RECORDINGS: boolean;
 	DEFAULT_NOTE_TEMPLATE_PATH: string;
-	USE_EDIT_MODE_BY_DEFAULT: boolean;
 	TELEMETRY_ENABLED: boolean;
-	TRANSCRIPTION_MODEL: TranscriptionModel;
+	TRANSCRIPTION_MODEL: string;
 	/**
 	 * Per-action model selection. Keyed by action id (e.g., "edit", "write").
 	 * If not set for an action, falls back to OPENAI_MODEL.
 	 */
-	actionModels?: Record<string, OpenAIModel>;
+	actionModels?: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: AuralitePluginSettings = {
@@ -42,36 +24,62 @@ export const DEFAULT_SETTINGS: AuralitePluginSettings = {
 	SILENCE_DURATION: 2000,
 	SAVE_AUDIO_RECORDINGS: false,
 	DEFAULT_NOTE_TEMPLATE_PATH: "",
-	USE_EDIT_MODE_BY_DEFAULT: false,
 	TELEMETRY_ENABLED: true,
 	TRANSCRIPTION_MODEL: "gpt-transcribe",
 	actionModels: {},
 };
 
-const retiredModels = new Set([
+// Match published IDs exactly so a custom or newer model survives upgrades.
+// https://developers.openai.com/api/docs/deprecations
+const retiredChat = new Set([
+	"gpt-4.1",
+	"gpt-4.1-2025-04-14",
+	"gpt-4.1-mini",
+	"gpt-4.1-mini-2025-04-14",
 	"gpt-4.1-nano",
+	"gpt-4.1-nano-2025-04-14",
+	"gpt-4o",
+	"gpt-4o-2024-05-13",
+	"gpt-4o-2024-08-06",
+	"gpt-4o-2024-11-20",
+	"gpt-4o-mini",
+	"gpt-4o-mini-2024-07-18",
 	"o4-mini",
+	"o4-mini-2025-04-16",
 	"o3",
+	"o3-2025-04-16",
 	"o3-mini",
+	"o3-mini-2025-01-31",
 	"o1",
+	"o1-2024-12-17",
 	"o1-mini",
+	"o1-mini-2024-09-12",
 ]);
 
-export function loadPluginSettings(
-	data: Partial<AuralitePluginSettings> | null,
-): AuralitePluginSettings {
-	const settings = {
-		...DEFAULT_SETTINGS,
-		...data,
-		actionModels: { ...data?.actionModels },
-	};
-	if (retiredModels.has(settings.OPENAI_MODEL))
-		settings.OPENAI_MODEL = DEFAULT_SETTINGS.OPENAI_MODEL;
-	for (const [id, model] of Object.entries(settings.actionModels)) {
-		if (retiredModels.has(model))
-			settings.actionModels[id] = DEFAULT_SETTINGS.OPENAI_MODEL;
+const retiredTranscription = new Set([
+	"whisper-1",
+	"gpt-4o-transcribe",
+	"gpt-4o-transcribe-diarize",
+	"gpt-4o-mini-transcribe",
+	"gpt-4o-mini-transcribe-2025-03-20",
+	"gpt-4o-mini-transcribe-2025-12-15",
+]);
+
+export function migrateModels(data: Partial<AuralitePluginSettings>) {
+	const changes: Partial<AuralitePluginSettings> = {};
+	if (data.OPENAI_MODEL && retiredChat.has(data.OPENAI_MODEL))
+		changes.OPENAI_MODEL = DEFAULT_SETTINGS.OPENAI_MODEL;
+	if (
+		data.TRANSCRIPTION_MODEL &&
+		retiredTranscription.has(data.TRANSCRIPTION_MODEL)
+	)
+		changes.TRANSCRIPTION_MODEL = DEFAULT_SETTINGS.TRANSCRIPTION_MODEL;
+	for (const [id, model] of Object.entries(data.actionModels ?? {})) {
+		if (!retiredChat.has(model)) continue;
+		changes.actionModels ??= { ...data.actionModels };
+		changes.actionModels[id] = DEFAULT_SETTINGS.OPENAI_MODEL;
 	}
-	return settings;
+	return changes;
 }
 
 export class AuraliteSettingsTab extends PluginSettingTab {
@@ -103,13 +111,17 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 			cls: "auralite-settings-section",
 		});
 		modelSection.createEl("h3", { text: "AI Models" });
-		modelSection.createEl("div", {
-			text: "Choose which AI models to use for text and audio tasks.",
-			cls: "auralite-settings-section-description",
-		});
-		this.addOpenAIModelSetting(modelSection);
-		this.addTranscriptionModelSetting(modelSection);
-		this.addPerActionModelSettings(modelSection);
+		this.addModelSetting(modelSection, "OpenAI Model", "OPENAI_MODEL");
+		this.addModelSetting(
+			modelSection,
+			"Transcription Model",
+			"TRANSCRIPTION_MODEL",
+		);
+		if (
+			this.plugin.settings.OPENAI_MODEL !== DEFAULT_SETTINGS.OPENAI_MODEL ||
+			Object.keys(this.plugin.settings.actionModels ?? {}).length
+		)
+			this.addPerActionModelSettings(modelSection);
 
 		containerEl.createEl("hr", { cls: "auralite-settings-divider" });
 
@@ -136,20 +148,7 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 		});
 		this.addDefaultNoteTemplateSetting(templateSection);
 
-		// 5. Editor Preferences Section
-		const editSection = containerEl.createDiv({
-			cls: "auralite-settings-section",
-		});
-		editSection.createEl("h3", { text: "Editor Preferences" });
-		editSection.createEl("div", {
-			text: "Customize how the editor behaves by default.",
-			cls: "auralite-settings-section-description",
-		});
-		this.addEditModeSettings(editSection);
-
-		containerEl.createEl("hr", { cls: "auralite-settings-divider" });
-
-		// 6. Privacy & Telemetry Section
+		// 5. Privacy & Telemetry Section
 		const telemetrySection = containerEl.createDiv({
 			cls: "auralite-settings-section",
 		});
@@ -178,39 +177,28 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 			});
 	}
 
-	addOpenAIModelSetting(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName("OpenAI Model")
-			.setDesc("Select the OpenAI model to use")
-			.addDropdown((dropdown) => {
-				for (const model of models) {
-					dropdown.addOption(model, model);
-				}
-				dropdown
-					.setValue(this.plugin.settings.OPENAI_MODEL)
-					.onChange(async (value) => {
-						this.plugin.settings.OPENAI_MODEL = value as OpenAIModel;
-						await this.plugin.saveSettings();
-					});
-			});
-	}
-
-	addTranscriptionModelSetting(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName("Transcription Model")
-			.setDesc("Select the model to use for audio transcription.")
-			.addDropdown((dropdown) => {
-				for (const model of transcriptionModels) {
-					dropdown.addOption(model, model);
-				}
-				dropdown
-					.setValue(this.plugin.settings.TRANSCRIPTION_MODEL)
-					.onChange(async (value) => {
-						this.plugin.settings.TRANSCRIPTION_MODEL =
-							value as TranscriptionModel;
-						await this.plugin.saveSettings();
-					});
-			});
+	private addModelSetting(
+		containerEl: HTMLElement,
+		name: string,
+		key: "OPENAI_MODEL" | "TRANSCRIPTION_MODEL",
+	) {
+		const current = this.plugin.settings[key];
+		const setting = new Setting(containerEl).setName(name);
+		if (current === DEFAULT_SETTINGS[key]) {
+			setting.controlEl.setText(current);
+			return;
+		}
+		setting.addDropdown((dropdown) =>
+			dropdown
+				.addOption(current, current)
+				.addOption(DEFAULT_SETTINGS[key], DEFAULT_SETTINGS[key])
+				.setValue(current)
+				.onChange(async (value) => {
+					this.plugin.settings[key] = value;
+					await this.plugin.saveSettings();
+					this.display();
+				}),
+		);
 	}
 
 	addPerActionModelSettings(containerEl: HTMLElement) {
@@ -245,10 +233,11 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 						"",
 						`Use global model (${this.plugin.settings.OPENAI_MODEL})`,
 					);
-					for (const model of models) {
-						dropdown.addOption(model, model);
-					}
 					const current = this.plugin.settings.actionModels?.[actionId] || "";
+					const model = DEFAULT_SETTINGS.OPENAI_MODEL;
+					dropdown.addOption(model, model);
+					if (current && current !== model)
+						dropdown.addOption(current, current);
 					dropdown.setValue(current);
 					dropdown.onChange(async (value) => {
 						if (!this.plugin.settings.actionModels)
@@ -256,8 +245,7 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 						if (value === "") {
 							delete this.plugin.settings.actionModels[actionId];
 						} else {
-							this.plugin.settings.actionModels[actionId] =
-								value as OpenAIModel;
+							this.plugin.settings.actionModels[actionId] = value;
 						}
 						await this.plugin.saveSettings();
 					});
@@ -332,22 +320,6 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.DEFAULT_NOTE_TEMPLATE_PATH)
 					.onChange(async (value) => {
 						this.plugin.settings.DEFAULT_NOTE_TEMPLATE_PATH = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-	}
-
-	addEditModeSettings(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName("Use Edit Mode by Default")
-			.setDesc(
-				"Use OpenAI's edit mode for faster edit operations by default. The AI will decide when to override this.",
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.USE_EDIT_MODE_BY_DEFAULT)
-					.onChange(async (value) => {
-						this.plugin.settings.USE_EDIT_MODE_BY_DEFAULT = value;
 						await this.plugin.saveSettings();
 					}),
 			);

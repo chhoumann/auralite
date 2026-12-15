@@ -1,23 +1,32 @@
 version: 2
 updates:
-  - package-ecosystem: bun
+  - package-ecosystem: npm
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 7
     # Pinned to the peer versions the obsidian package declares; Obsidian provides them at runtime.
     ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "@codemirror/state"
       - dependency-name: "@codemirror/view"
     groups:
-      dependencies:
-        patterns: ["*"]
+      dev-dependencies:
+        dependency-type: development
+        update-types: ["minor", "patch"]
+      prod-dependencies:
+        dependency-type: production
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: build
+      include: scope
 
   - package-ecosystem: pip
     directory: /docs
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 7
     groups:
@@ -27,9 +36,11 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 7
     groups:
       actions:
         patterns: ["*"]
+    commit-message:
+      prefix: ci

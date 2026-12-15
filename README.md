@@ -7,7 +7,7 @@
 
 ## ✨ Key Features
 
-- **🎙️ Voice-to-Text Transcription**: Convert speech to formatted text with multiple OpenAI models
+- **🎙️ Voice-to-Text Transcription**: Convert speech to formatted text with OpenAI
 - **🤖 AI Assistant**: Create notes, write content, and edit existing notes using voice commands
 - **📝 Smart Formatting**: Automatic Markdown formatting with Obsidian-style links and LaTeX equations
 - **🔇 Silence Detection**: Automatically stop recording after periods of silence
@@ -31,7 +31,7 @@
 ### Setup
 1. Open Obsidian Settings → Auralite
 2. Enter your OpenAI API key
-3. Choose your models. New installs use `gpt-6-luna` for the assistant and `gpt-transcribe` for audio.
+3. Auralite uses `gpt-6-luna` for the assistant and `gpt-transcribe` for audio.
 
 ## 🎯 Core Commands
 
@@ -53,9 +53,9 @@
 **Command**: `Cancel Ongoing Operation`
 - Stop any AI task in progress
 
-## 🔧 Transcription Models
+## 🔧 Model updates
 
-Use `gpt-transcribe` for new recordings. Auralite keeps your existing transcription model when you upgrade. If you use `whisper-1`, `gpt-4o-transcribe` or `gpt-4o-mini-transcribe`, switch to `gpt-transcribe` before [OpenAI retires those models on February 26, 2027](https://developers.openai.com/api/docs/deprecations).
+When you load Auralite after upgrading, it replaces retired and retiring models in your settings automatically. This includes per-action overrides. The assistant uses `gpt-6-luna` in place of the GPT-4.1 and GPT-4o models [retiring on January 14, 2027](https://developers.openai.com/api/docs/deprecations). Recordings use `gpt-transcribe` in place of `whisper-1`, `gpt-4o-transcribe` and `gpt-4o-mini-transcribe` ahead of February 26, 2027. Your API key, templates and usage history stay in place.
 
 ## 💡 Usage Tips
 
@@ -67,17 +67,32 @@ Use `gpt-transcribe` for new recordings. Auralite keeps your existing transcript
 
 ## 🛠️ Development
 
-### Build Commands
+Use Node.js 24 and the pnpm version pinned in `package.json`.
+
 ```bash
-# Development with watch mode
-bun ./esbuild.config.mjs
-
-# Production build
-bun ./esbuild.config.mjs production
-
-# Type checking and linting
-bun run check
+pnpm install --frozen-lockfile
+pnpm run dev    # Watch the source
+pnpm run lint
+pnpm test
+pnpm run build  # Type-check source and tests, then build main.js
 ```
+
+The plugin files are `main.js`, `manifest.json` and `styles.css` at the repository root. The Obsidian 1.16.0 types introduce no new runtime API requirements. The minimum app version stays at 1.6.5.
+
+### Live tests
+
+Install Obsidian with its CLI enabled. On headless Linux install Xvfb and xauth. Run these commands in the same shell to use a private profile and vault for this worktree. The tests generate audio locally and mock OpenAI HTTP responses.
+
+```bash
+pnpm run build
+eval "$(pnpm exec obsidian-e2e start --print-env)"
+pnpm run test:e2e
+pnpm run stop:e2e-obsidian
+```
+
+### Releases
+
+The [shared workflows](https://github.com/chhoumann/obsidian-plugin-workflows#per-repo-github-app-setup) prepare a release PR after CI succeeds on `master`. Install `auralite-release-bot` on this repository and configure the `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret. Merging the generated release PR triggers validation and publishing.
 
 ### Project Structure
 ```
@@ -95,7 +110,7 @@ src/
 1. Fork the repository
 2. Create a feature branch: `git checkout -b feat/new-feature`
 3. Make changes and test thoroughly
-4. Run quality checks: `bun run check`
+4. Run `pnpm run lint`, `pnpm test` and `pnpm run build`.
 5. Submit a pull request
 
 ## 📊 Requirements

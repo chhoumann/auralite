@@ -86,7 +86,6 @@ export abstract class Action<TInput extends z.ZodMiniObject> {
 		} else {
 			const response = await context.ai.createOpenAIChatCompletion(
 				msgs,
-				undefined,
 				context.model,
 			);
 			await this.performAction(response, context);

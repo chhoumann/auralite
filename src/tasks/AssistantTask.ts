@@ -50,6 +50,10 @@ export class AssistantTask extends Task {
 			this.floatingBar?.setStatus(`Executing action: ${action}`);
 		});
 
+		this.addEvent(this.aiManager, "editReviewStarted", () => {
+			this.floatingBar?.hide(true);
+		});
+
 		this.addEvent(this.aiManager, "actionExecutionComplete", (action) => {
 			this.floatingBar?.setStatus(`Completed action: ${action}`);
 		});

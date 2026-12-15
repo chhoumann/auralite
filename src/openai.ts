@@ -12,7 +12,6 @@ interface ChatRequest {
 }
 
 interface CompletionOptions extends ChatRequest {
-	prediction?: string;
 	schema?: object;
 }
 
@@ -115,21 +114,12 @@ export class OpenAIClient {
 		return result.text;
 	}
 
-	async complete({
-		model,
-		messages,
-		signal,
-		prediction,
-		schema,
-	}: CompletionOptions) {
+	async complete({ model, messages, signal, schema }: CompletionOptions) {
 		const response = await this.post(
 			"chat/completions",
 			{
 				model,
 				messages,
-				...(prediction && {
-					prediction: { type: "content", content: prediction },
-				}),
 				...(schema && {
 					response_format: {
 						type: "json_schema",
