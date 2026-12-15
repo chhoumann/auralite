@@ -3,7 +3,7 @@ import {
 	createPluginHarness,
 	resolveObsidianEnvOptions,
 } from "obsidian-e2e/vitest";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 const env = resolveObsidianEnvOptions();
 if (!env.expectedVaultPath || !process.env["OBSIDIAN_E2E_OBSIDIAN_HOME"])
@@ -199,8 +199,10 @@ test.each(["write", "edit"] as const)(
 		await sandbox.write(note, action === "write" ? "" : "Original text", {
 			waitForContent: true,
 		});
-		await obsidian.open({ path });
+		// Close each note before sandbox deletion can reopen a deleted history entry.
+		await obsidian.open({ path, newTab: true });
 		await obsidian.waitForActiveFile(path);
+		onTestFinished(() => obsidian.command("workspace:close").run());
 		const toggle = await startRecording(action);
 		await toggle.run();
 		if (action === "write") {
