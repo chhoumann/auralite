@@ -11,7 +11,7 @@ export class CreateNoteAction extends Action<
 > {
 	readonly description = "Create a new note.";
 
-	static inputSchema = z.object({
+	static inputSchema = z.strictObject({
 		noteName: z
 			.string()
 			.check(

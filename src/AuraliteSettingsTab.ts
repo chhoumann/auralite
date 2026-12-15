@@ -2,18 +2,14 @@ import { type App, PluginSettingTab, Setting } from "obsidian";
 import type AuralitePlugin from "./main";
 
 const models = [
+	"gpt-6-luna",
 	"gpt-4.1",
 	"gpt-4.1-mini",
-	"gpt-4.1-nano",
 	"gpt-4o",
 	"gpt-4o-mini",
-	"o4-mini",
-	"o3",
-	"o3-mini",
-	"o1",
-	"o1-mini",
 ] as const;
 const transcriptionModels = [
+	"gpt-transcribe",
 	"whisper-1",
 	"gpt-4o-transcribe",
 	"gpt-4o-mini-transcribe",
@@ -41,16 +37,42 @@ export interface AuralitePluginSettings {
 
 export const DEFAULT_SETTINGS: AuralitePluginSettings = {
 	OPENAI_API_KEY: "",
-	OPENAI_MODEL: "gpt-4.1",
+	OPENAI_MODEL: "gpt-6-luna",
 	SILENCE_DETECTION_ENABLED: false,
 	SILENCE_DURATION: 2000,
 	SAVE_AUDIO_RECORDINGS: false,
 	DEFAULT_NOTE_TEMPLATE_PATH: "",
 	USE_EDIT_MODE_BY_DEFAULT: false,
 	TELEMETRY_ENABLED: true,
-	TRANSCRIPTION_MODEL: "whisper-1",
+	TRANSCRIPTION_MODEL: "gpt-transcribe",
 	actionModels: {},
 };
+
+const retiredModels = new Set([
+	"gpt-4.1-nano",
+	"o4-mini",
+	"o3",
+	"o3-mini",
+	"o1",
+	"o1-mini",
+]);
+
+export function loadPluginSettings(
+	data: Partial<AuralitePluginSettings> | null,
+): AuralitePluginSettings {
+	const settings = {
+		...DEFAULT_SETTINGS,
+		...data,
+		actionModels: { ...data?.actionModels },
+	};
+	if (retiredModels.has(settings.OPENAI_MODEL))
+		settings.OPENAI_MODEL = DEFAULT_SETTINGS.OPENAI_MODEL;
+	for (const [id, model] of Object.entries(settings.actionModels)) {
+		if (retiredModels.has(model))
+			settings.actionModels[id] = DEFAULT_SETTINGS.OPENAI_MODEL;
+	}
+	return settings;
+}
 
 export class AuraliteSettingsTab extends PluginSettingTab {
 	plugin: AuralitePlugin;

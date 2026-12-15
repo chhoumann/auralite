@@ -1,12 +1,11 @@
 import type { App } from "obsidian";
-import { Plugin, TFile } from "obsidian";
-import OpenAI from "openai";
+import { Notice, Plugin, TFile } from "obsidian";
 import type { AudioRecording } from "./AudioRecorder";
 import { AudioRecorder } from "./AudioRecorder";
 import {
 	type AuralitePluginSettings,
 	AuraliteSettingsTab,
-	DEFAULT_SETTINGS,
+	loadPluginSettings,
 } from "./AuraliteSettingsTab";
 import { ActionManager } from "./actions/ActionManager";
 import { CreateNoteAction } from "./actions/CreateNoteAction";
@@ -19,6 +18,7 @@ import { AIManager } from "./ai";
 import { ContextBuilder } from "./ContextBuilder";
 import { registerCommands } from "./commands";
 import { logger } from "./logging";
+import { OpenAIClient } from "./openai";
 import { createRecordingFilename } from "./recordings";
 import {
 	SilenceDetection,
@@ -72,12 +72,11 @@ export default class AuralitePlugin extends Plugin {
 	}
 
 	private initializeAIManager() {
-		const openAIClient = this.createOpenAIClient();
 		this.contextBuilder = new ContextBuilder(this);
 		this.aiManager = new AIManager(
 			this,
 			this.actionManager.getAllActionIds(),
-			openAIClient,
+			new OpenAIClient(() => this.settings.OPENAI_API_KEY),
 			this.contextBuilder,
 		);
 	}
@@ -100,13 +99,6 @@ export default class AuralitePlugin extends Plugin {
 			this.currentTask.stop();
 		}
 	};
-
-	private createOpenAIClient() {
-		return new OpenAI({
-			apiKey: this.settings.OPENAI_API_KEY,
-			dangerouslyAllowBrowser: true,
-		});
-	}
 
 	private setupPushToTalkEvents() {
 		const ribbonIcon = this.addRibbonIcon("mic", "Push to talk", () => {});
@@ -132,14 +124,19 @@ export default class AuralitePlugin extends Plugin {
 
 	private async setupCurrentTask(task: TranscribeTask | AssistantTask) {
 		this.currentTask?.cancel();
+		if (!this.settings.OPENAI_API_KEY.trim()) {
+			task.finish();
+			new Notice("Set an OpenAI API key in Auralite settings");
+			return;
+		}
 		this.currentTask = task;
-		this.registerEvent(
-			this.currentTask.on("taskFinished", () => {
-				this.currentTask = undefined;
-				this.silenceDetection?.stop();
-			}),
-		);
-		await this.currentTask.start();
+		task.on("taskFinished", () => {
+			if (this.currentTask !== task) return;
+			this.currentTask = undefined;
+			this.silenceDetection?.stop();
+		});
+		await task.start();
+		if (this.currentTask !== task) return;
 
 		const analyser = this.audioRecorder.getAnalyser();
 		if (analyser && this.silenceDetection) {
@@ -154,11 +151,6 @@ export default class AuralitePlugin extends Plugin {
 		try {
 			this.cancelOngoingOperation();
 
-			if (this.audioRecorder) {
-				this.audioRecorder.cancel();
-				this.audioRecorder.teardown();
-			}
-
 			// Save telemetry data before unloading
 			if (this.settings.TELEMETRY_ENABLED) {
 				await this.saveSettings();
@@ -170,7 +162,7 @@ export default class AuralitePlugin extends Plugin {
 
 	async loadSettings() {
 		const data = await this.loadData();
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+		this.settings = loadPluginSettings(data);
 
 		// Load telemetry data if available
 		if (data?.telemetryData) {

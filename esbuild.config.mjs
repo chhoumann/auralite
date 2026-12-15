@@ -40,6 +40,7 @@ const options = Object.freeze({
 	logLevel: "info",
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,
+	minify: prod,
 	outdir,
 	plugins: [
 		{

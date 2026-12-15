@@ -12,24 +12,10 @@ export class TranscribeTask extends Task {
 	private floatingBar: FloatingBar | null = null;
 	private waveformVisualizer: WaveformVisualizer | null = null;
 
-	override async start() {
-		super.start();
-		await this.audioRecorder.start();
-	}
-
-	override stop(): void {
-		this.audioRecorder.stop();
-	}
-
-	override cancel() {
-		super.cancel();
-		this.plugin.cancelOngoingOperation();
-	}
-
 	override finish() {
 		super.finish();
 		this.waveformVisualizer?.stop();
-		this.floatingBar?.hide();
+		this.floatingBar?.remove();
 	}
 
 	protected setupEventListeners() {
@@ -38,13 +24,6 @@ export class TranscribeTask extends Task {
 			"recordingStarted",
 			this.handleRecordingStarted.bind(this),
 		);
-
-		this.addEvent(this.audioRecorder, "error", async () => {
-			this.status = "error";
-			this.floatingBar?.setStatus("Error recording");
-			await delay(3000);
-			this.finish();
-		});
 
 		this.addEvent(
 			this.audioRecorder,
@@ -59,7 +38,7 @@ export class TranscribeTask extends Task {
 		);
 	}
 
-	protected async handleRecordingStarted() {
+	protected handleRecordingStarted() {
 		this.floatingBar = new FloatingBar(this.plugin.app.workspace.containerEl);
 		const analyser = this.audioRecorder.getAnalyser();
 		if (!analyser) {
@@ -95,6 +74,7 @@ export class TranscribeTask extends Task {
 				);
 			}
 
+			if (this.status === "cancelled") return;
 			this.floatingBar?.setStatus("Transcribing...");
 			const transcription = await this.aiManager.transcribeAudio(recording);
 			const content = appendRecordingEmbed(transcription, recordingEmbed);
@@ -105,6 +85,7 @@ export class TranscribeTask extends Task {
 			);
 			this.floatingBar?.setStatus("Added to editor");
 		} catch (error) {
+			if (this.status === "cancelled") return;
 			logger.error("Error handling completed recording:", { error });
 			this.status = "error";
 			this.floatingBar?.setStatus("Error transcribing");

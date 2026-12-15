@@ -6,8 +6,6 @@ interface AudioRecorderEvents {
 	recordingComplete: (data: AudioRecording) => void;
 	recordingStarted: () => void;
 	recordingStopped: () => void;
-	recordingCancelled: (error: Error) => void;
-	teardown: () => void;
 	error: (error: unknown) => void;
 }
 
@@ -19,9 +17,8 @@ export interface AudioRecording {
 export class AudioRecorder extends TypedEvents<AudioRecorderEvents> {
 	private mediaRecorder: MediaRecorder | null = null;
 	private audioChunks: Blob[] = [];
-	private recordingPromise: Promise<AudioRecording> | null = null;
-	private resolveRecording: ((value: AudioRecording) => void) | null = null;
-	private rejectRecording: ((reason: unknown) => void) | null = null;
+	private stream: MediaStream | null = null;
+	private pendingStart: symbol | null = null;
 	private audioContext: AudioContext | null = null;
 	private analyser: AnalyserNode | null = null;
 
@@ -46,69 +43,75 @@ export class AudioRecorder extends TypedEvents<AudioRecorderEvents> {
 		this.trigger("dataAvailable", event.data);
 	};
 
-	private handleStop = () => {
-		const fullMimeType = this.mediaRecorder?.mimeType || "audio/webm";
-		const fileExtension = this.getMimeTypeExtension(fullMimeType);
-		const audioBlob = new Blob(this.audioChunks, { type: fullMimeType });
-		audioBlob.arrayBuffer().then((buffer) => {
-			if (this.resolveRecording) {
-				this.resolveRecording({ buffer, fileExtension });
-				this.trigger("recordingComplete", { buffer, fileExtension });
-			}
-		});
+	private handleStop = async () => {
+		const recorder = this.mediaRecorder;
+		if (!recorder) return;
+		const mimeType = recorder.mimeType || "audio/webm";
+		const fileExtension = this.getMimeTypeExtension(mimeType);
+		const audio = new Blob(this.audioChunks, { type: mimeType });
+		this.releaseMicrophone();
 		this.trigger("recordingStopped");
+		try {
+			const buffer = await audio.arrayBuffer();
+			if (this.mediaRecorder !== recorder) return;
+			this.reset();
+			this.trigger("recordingComplete", { buffer, fileExtension });
+		} catch (error) {
+			if (this.mediaRecorder === recorder) this.handleError(error);
+		}
 	};
 
-	teardown() {
-		this.trigger("teardown");
+	private handleError = (error: unknown) => {
+		this.reset();
+		logger.error("Error recording audio", { error });
+		this.trigger("error", error);
+	};
 
-		if (this.mediaRecorder) {
-			this.mediaRecorder.removeEventListener(
-				"dataavailable",
-				this.handleDataAvailable,
-			);
-			this.mediaRecorder.removeEventListener("stop", this.handleStop);
-			for (const track of this.mediaRecorder.stream.getTracks()) {
-				track.stop();
-			}
-			this.mediaRecorder = null;
+	private releaseMicrophone() {
+		for (const track of this.stream?.getTracks() ?? []) track.stop();
+		this.stream = null;
+		if (this.audioContext && this.audioContext.state !== "closed") {
+			void this.audioContext.close();
 		}
+		this.audioContext = null;
+		this.analyser = null;
+	}
 
-		if (this.audioContext) {
-			if (this.audioContext.state !== "closed") {
-				this.audioContext.close();
-			}
-
-			this.audioContext = null;
-			this.analyser = null;
-		}
-
+	private reset() {
+		this.pendingStart = null;
+		this.mediaRecorder?.removeEventListener(
+			"dataavailable",
+			this.handleDataAvailable,
+		);
+		this.mediaRecorder?.removeEventListener("stop", this.handleStop);
+		this.mediaRecorder?.removeEventListener("error", this.handleError);
+		this.mediaRecorder = null;
 		this.audioChunks = [];
-		this.recordingPromise = null;
-		this.resolveRecording = null;
-		this.rejectRecording = null;
+		this.releaseMicrophone();
 	}
 
 	async start(): Promise<void> {
-		if (this.mediaRecorder && this.mediaRecorder.state === "recording") {
+		if (this.mediaRecorder || this.pendingStart) {
 			throw new Error("Recording is already in progress");
 		}
 
+		const request = Symbol();
+		this.pendingStart = request;
 		try {
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+			// A permission prompt can outlive the task that opened it.
+			if (this.pendingStart !== request) {
+				for (const track of stream.getTracks()) track.stop();
+				return;
+			}
+			this.stream = stream;
 			this.mediaRecorder = new MediaRecorder(stream);
-			this.audioChunks = [];
-
 			this.mediaRecorder.addEventListener(
 				"dataavailable",
 				this.handleDataAvailable,
 			);
 			this.mediaRecorder.addEventListener("stop", this.handleStop);
-
-			this.recordingPromise = new Promise((resolve, reject) => {
-				this.resolveRecording = resolve;
-				this.rejectRecording = reject;
-			});
+			this.mediaRecorder.addEventListener("error", this.handleError);
 
 			this.audioContext = new AudioContext();
 			const source = this.audioContext.createMediaStreamSource(stream);
@@ -118,43 +121,27 @@ export class AudioRecorder extends TypedEvents<AudioRecorderEvents> {
 
 			this.mediaRecorder.start();
 			this.trigger("recordingStarted");
+			this.pendingStart = null;
 		} catch (error) {
-			logger.error("Error starting recording", { error });
-			this.trigger("error", error);
-			throw error;
+			if (this.pendingStart === request) this.handleError(error);
 		}
 	}
 
-	stop(): Promise<AudioRecording> {
-		if (this.mediaRecorder?.state !== "recording") {
-			const error = new Error("No active recording to stop");
-			this.trigger("error", error);
-			return Promise.reject(error);
+	stop() {
+		if (!this.isRecording()) return;
+		try {
+			this.mediaRecorder?.stop();
+		} finally {
+			this.releaseMicrophone();
 		}
-
-		this.mediaRecorder.stop();
-
-		for (const track of this.mediaRecorder.stream.getTracks()) {
-			track.stop();
-		}
-
-		return (
-			this.recordingPromise ??
-			Promise.reject(new Error("Recording promise not initialized"))
-		);
 	}
 
-	cancel(): void {
-		if (this.mediaRecorder && this.mediaRecorder.state === "recording") {
-			this.mediaRecorder.stop();
-			if (this.rejectRecording) {
-				const error = new Error("Recording cancelled");
-				this.rejectRecording(error);
-				this.trigger("recordingCancelled", error);
-			}
+	cancel() {
+		try {
+			if (this.isRecording()) this.mediaRecorder?.stop();
+		} finally {
+			this.reset();
 		}
-
-		this.teardown();
 	}
 
 	isRecording(): boolean {

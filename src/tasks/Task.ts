@@ -1,4 +1,4 @@
-import type { EventRef } from "obsidian";
+import { type EventRef, Notice } from "obsidian";
 import type AuralitePlugin from "@/main";
 import { TypedEvents } from "@/types/TypedEvents";
 import type { AudioRecorder } from "../AudioRecorder";
@@ -38,18 +38,37 @@ export abstract class Task extends TypedEvents<TaskEventMap> {
 	async start(): Promise<void> {
 		this.status = "started";
 		this.trigger("taskStarted");
+		this.addEvent(this.audioRecorder, "error", () => {
+			new Notice(
+				"Auralite could not record audio. Check microphone permissions.",
+			);
+			this.finish();
+		});
+		await this.audioRecorder.start();
 	}
 
 	stop(): void {
+		if (this.status !== "started") return;
+		if (!this.audioRecorder.isRecording()) {
+			this.cancel();
+			return;
+		}
 		this.status = "stopped";
+		this.audioRecorder.stop();
 	}
 
 	cancel(): void {
-		this.finish();
-		this.status = "cancelled";
+		try {
+			this.audioRecorder.cancel();
+		} finally {
+			this.aiManager.cancel();
+			this.finish();
+			this.status = "cancelled";
+		}
 	}
 
 	finish(): void {
+		if (this.status === "cancelled" || this.status === "finished") return;
 		for (const [producer, refs] of this.eventRefs) {
 			for (const ref of refs) {
 				producer.offref(ref);

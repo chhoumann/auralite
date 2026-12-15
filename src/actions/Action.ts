@@ -1,15 +1,9 @@
 import type { App, Editor, EditorPosition, View } from "obsidian";
-import type OpenAI from "openai";
-import type {
-	ChatCompletion,
-	ChatCompletionChunk,
-	ChatCompletionMessageParam,
-} from "openai/resources";
-import type { Stream } from "openai/streaming";
 import type * as z from "zod/mini";
 import type { AIManager } from "@/ai";
 import { logger } from "@/logging";
 import type AuralitePlugin from "@/main";
+import type { ChatMessage } from "@/openai";
 import { renderTemplate } from "@/TemplateEngine";
 
 export type EditorState = {
@@ -28,7 +22,6 @@ export type EditorState = {
 export interface ActionContext {
 	plugin: AuralitePlugin;
 	app: App;
-	oai: OpenAI;
 	ai: AIManager;
 	results: Map<string, unknown>;
 	abortSignal: AbortSignal;
@@ -67,7 +60,7 @@ export abstract class Action<TInput extends z.ZodMiniObject> {
 
 		const prompt = renderTemplate(this.systemPrompt, context.results);
 
-		const msgs: Array<ChatCompletionMessageParam> = [
+		const msgs: ChatMessage[] = [
 			{ role: "system", content: prompt },
 			{
 				role: "system",
@@ -81,13 +74,21 @@ export abstract class Action<TInput extends z.ZodMiniObject> {
 			const input = await context.ai.createStructuredChatCompletion(
 				this.inputSchema,
 				msgs,
+				context.model,
 			);
 			await this.performAction(input, context);
 		} else if (this.supportsStreaming) {
-			const stream = await context.ai.createOpenAIChatCompletionStream(msgs);
+			const stream = context.ai.createOpenAIChatCompletionStream(
+				msgs,
+				context.model,
+			);
 			await this.performActionStream(stream, context);
 		} else {
-			const response = await context.ai.createOpenAIChatCompletion(msgs);
+			const response = await context.ai.createOpenAIChatCompletion(
+				msgs,
+				undefined,
+				context.model,
+			);
 			await this.performAction(response, context);
 		}
 	}
@@ -95,12 +96,12 @@ export abstract class Action<TInput extends z.ZodMiniObject> {
 	protected async preExecute(_context: ActionContext): Promise<void> {}
 
 	protected abstract performAction(
-		input: z.infer<TInput> | ChatCompletion,
+		input: z.infer<TInput> | string,
 		context: ActionContext,
 	): Promise<void>;
 
 	protected async performActionStream(
-		_stream: Stream<ChatCompletionChunk>,
+		_stream: AsyncIterable<string>,
 		_context: ActionContext,
 	): Promise<void> {
 		throw new Error("Streaming not implemented for this action");

@@ -1,5 +1,4 @@
 import type { AudioRecording } from "@/AudioRecorder";
-import type { EditorState } from "@/actions/Action";
 import { FloatingBar } from "@/components/FloatingBar";
 import { WaveformVisualizer } from "@/components/WaveformVisualizer";
 import { logger } from "@/logging";
@@ -9,33 +8,13 @@ import { delay } from "@/utils";
 declare const __IS_DEV__: boolean;
 
 export class AssistantTask extends Task {
-	private editorState: Partial<EditorState> | undefined;
-	private audioData: AudioRecording | null = null;
 	private floatingBar: FloatingBar | null = null;
 	private waveformVisualizer: WaveformVisualizer | null = null;
-
-	override async start() {
-		super.start();
-		await this.audioRecorder.start();
-	}
-
-	override stop() {
-		super.stop();
-		this.audioRecorder.stop();
-	}
 
 	override finish() {
 		super.finish();
 		this.waveformVisualizer?.stop();
-		this.floatingBar?.hide();
-	}
-
-	override cancel() {
-		super.cancel();
-		this.waveformVisualizer?.stop();
-		this.audioRecorder.cancel();
 		this.floatingBar?.remove();
-		this.aiManager.cancel();
 	}
 
 	protected setupEventListeners() {
@@ -84,12 +63,6 @@ export class AssistantTask extends Task {
 			this.status = "error";
 			setTimeout(() => this.floatingBar?.hide(), 5000);
 		});
-
-		this.addEvent(
-			this.aiManager,
-			"transcriptionComplete",
-			this.handleTranscriptionComplete.bind(this),
-		);
 	}
 
 	protected handleRecordingStarted() {
@@ -109,35 +82,20 @@ export class AssistantTask extends Task {
 	}
 
 	protected async handleRecordingComplete(data: AudioRecording) {
-		this.audioData = data;
-		this.editorState = await this.contextBuilder.captureEditorState();
-
 		this.waveformVisualizer?.stop();
-
-		if (!this.audioData) {
-			logger.error("audioData is undefined");
-			this.floatingBar?.setStatus("Failed to get recording data");
-			return;
-		}
-
 		this.floatingBar?.setStatus("Transcribing...");
-		this.aiManager.transcribeAudio(this.audioData);
-	}
-
-	protected async handleTranscriptionComplete(transcription: string) {
 		try {
+			const editorState = await this.contextBuilder.captureEditorState();
+			if (this.status === "cancelled") return;
+			const transcription = await this.aiManager.transcribeAudio(data);
 			if (__IS_DEV__) {
 				await this.plugin.saveTranscriptionForDev(transcription);
 			}
-
-			if (!this.editorState) {
-				throw new Error("EditorState is undefined");
-			}
-
-			await this.aiManager.run(transcription, this.editorState);
+			await this.aiManager.run(transcription, editorState);
 		} catch (error) {
-			logger.error("Failed to transcribe", { error });
-			this.floatingBar?.setStatus("Failed to transcribe");
+			if (this.status === "cancelled") return;
+			logger.error("Assistant failed", { error });
+			this.floatingBar?.setStatus("Assistant failed");
 		} finally {
 			await delay(3000);
 			this.finish();

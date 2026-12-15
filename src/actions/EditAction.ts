@@ -1,13 +1,10 @@
 import type { WorkspaceLeaf } from "obsidian";
 import { type Editor, MarkdownView, type TFile } from "obsidian";
-import type {
-	ChatCompletion,
-	ChatCompletionMessageParam,
-} from "openai/resources";
 import * as z from "zod/mini";
 import { DiffReviewView } from "@/components/DiffReviewView";
 import { extractUpdatedContent, mergeEdit } from "@/editContent";
 import { logger } from "@/logging";
+import type { ChatMessage } from "@/openai";
 import { renderTemplate } from "@/TemplateEngine";
 import { removeWhitespace } from "@/utils";
 import { Action, type ActionContext } from "./Action";
@@ -99,10 +96,9 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 	}
 
 	protected override async performAction(
-		input: ChatCompletion,
+		content: string,
 		context: ActionContext,
 	): Promise<void> {
-		const content = input.choices[0].message.content;
 		if (!content) {
 			context.results.set(this.id, {
 				status: EditActionStatus.ERROR,
@@ -200,7 +196,7 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 		const useEditMode = context.results.get("useEditMode") === true;
 		const prompt = renderTemplate(this.systemPrompt, context.results);
 
-		const msgs: Array<ChatCompletionMessageParam> = [
+		const msgs: ChatMessage[] = [
 			{ role: "system", content: prompt },
 			{
 				role: "system",

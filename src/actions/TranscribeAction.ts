@@ -1,13 +1,6 @@
 import { type Editor, type EditorPosition, MarkdownView } from "obsidian";
-import type { ChatCompletion, ChatCompletionChunk } from "openai/resources";
-import type { Stream } from "openai/streaming";
 import * as z from "zod/mini";
-import { logger } from "@/logging";
-import {
-	createStreamingInserter,
-	getOpenAIChatStreamProcessor,
-	removeWhitespace,
-} from "@/utils";
+import { createStreamingInserter, removeWhitespace } from "@/utils";
 import { Action, type ActionContext } from "./Action";
 
 export class TranscribeAction extends Action<
@@ -60,21 +53,18 @@ export class TranscribeAction extends Action<
 	}
 
 	protected async performAction(
-		input: ChatCompletion,
+		input: string,
 		_context: ActionContext,
 	): Promise<void> {
 		if (!this.activeEditor || !this.cursor || !this.activeView) {
 			throw new Error("No active editor, view, or cursor position");
 		}
 
-		this.activeEditor.replaceRange(
-			input.choices[0].message.content ?? "",
-			this.cursor,
-		);
+		this.activeEditor.replaceRange(input, this.cursor);
 	}
 
 	protected override async performActionStream(
-		stream: Stream<ChatCompletionChunk>,
+		stream: AsyncIterable<string>,
 		context: ActionContext,
 	): Promise<void> {
 		if (!this.activeEditor || !this.cursor || !this.activeView) {
@@ -87,31 +77,13 @@ export class TranscribeAction extends Action<
 			{ bufferSize: 50 },
 		);
 
-		const { processor, fullContent } = await getOpenAIChatStreamProcessor({
-			stream,
-			abortSignal: context.abortSignal,
-		});
-
-		try {
-			for await (const chunk of processor) {
-				if (context.abortSignal.aborted) {
-					throw new Error("Action cancelled");
-				}
-
-				insertStreamedContent(chunk);
-			}
-
-			flush();
-
-			context.results.set(this.id, { content: fullContent.value });
-			logger.debug("Transcribe action results", { results: context.results });
-		} catch (error: unknown) {
-			if (error instanceof Error && error.name === "AbortError") {
-				logger.error("Transcribe action was cancelled", { error });
-				throw new Error("Transcribe action cancelled");
-			}
-			logger.error("Error performing transcribe action", { error });
-			throw new Error("Failed to perform transcribe action");
+		let content = "";
+		for await (const chunk of stream) {
+			context.abortSignal.throwIfAborted();
+			insertStreamedContent(chunk);
+			content += chunk;
 		}
+		flush();
+		context.results.set(this.id, { content });
 	}
 }

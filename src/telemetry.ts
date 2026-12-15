@@ -109,6 +109,7 @@ export class Telemetry {
 	private modelPricing: Record<string, ModelPricing> & {
 		default: ModelPricing;
 	} = {
+		"gpt-6-luna": { prompt: 0.0001, completion: 0.0005 },
 		"gpt-4.1": { prompt: 0.002, completion: 0.008 },
 		"gpt-4.1-mini": { prompt: 0.0002, completion: 0.0008 },
 		"gpt-4.1-nano": { prompt: 0.0001, completion: 0.0004 },
