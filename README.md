@@ -31,7 +31,7 @@
 ### Setup
 1. Open Obsidian Settings → Auralite
 2. Enter your OpenAI API key
-3. Choose your preferred transcription model (whisper-1, gpt-4o-transcribe, or gpt-4o-mini-transcribe)
+3. Choose your models. New installs use `gpt-6-luna` for the assistant and `gpt-transcribe` for audio.
 
 ## 🎯 Core Commands
 
@@ -55,13 +55,7 @@
 
 ## 🔧 Transcription Models
 
-Choose the best model for your needs:
-
-| Model | Best For | Characteristics |
-|-------|----------|-----------------|
-| **whisper-1** | Short English audio, speed | Fastest, most reliable, open-source |
-| **gpt-4o-transcribe** | Non-English languages, accuracy | Better accuracy, slower, newer model |
-| **gpt-4o-mini-transcribe** | Cost-effective transcription | Lightweight, affordable, good for bulk use |
+Use `gpt-transcribe` for new recordings. Auralite keeps your existing transcription model when you upgrade. If you use `whisper-1`, `gpt-4o-transcribe` or `gpt-4o-mini-transcribe`, switch to `gpt-transcribe` before [OpenAI retires those models on February 26, 2027](https://developers.openai.com/api/docs/deprecations).
 
 ## 💡 Usage Tips
 

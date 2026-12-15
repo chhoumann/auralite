@@ -7,7 +7,7 @@ export class NoopAction extends Action<typeof NoopAction.inputSchema> {
 		"This action does nothing and is used when no specific action is required.";
 	override readonly usesLLM = false;
 
-	static inputSchema = z.object({});
+	static inputSchema = z.strictObject({});
 
 	constructor() {
 		super(

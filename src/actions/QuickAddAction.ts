@@ -53,7 +53,7 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 	readonly description =
 		"Execute a QuickAdd action (Capture/Template) by name, with variables (auto-generated if needed).";
 
-	static inputSchema = z.object({
+	static inputSchema = z.strictObject({
 		userRequest: z
 			.string()
 			.check(
@@ -107,15 +107,19 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 			throw new Error("No valid QuickAdd choices to select from.");
 		}
 		// Zod enum for all full paths
-		const selectionSchema = z.object({
+		const selectionSchema = z.strictObject({
 			choiceName: z.enum(allFullPaths as [string, ...string[]]),
 		});
 		const selectionPrompt = `Select the best matching QuickAdd action from the following list (use the exact full path). Only output a JSON object with { "choiceName": ... }:\n${allFullPaths.join("\n")}`;
 		const { choiceName: selectedChoiceName } =
-			await context.ai.createStructuredChatCompletion(selectionSchema, [
-				{ role: "system", content: selectionPrompt },
-				{ role: "user", content: input.userRequest },
-			]);
+			await context.ai.createStructuredChatCompletion(
+				selectionSchema,
+				[
+					{ role: "system", content: selectionPrompt },
+					{ role: "user", content: input.userRequest },
+				],
+				context.model,
+			);
 		const selected = allChoices.find((c) => c.fullPath === selectedChoiceName);
 		if (!selected) {
 			logger.error(
@@ -145,7 +149,7 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 			for (const name of variableNames) {
 				shape[name] = z.string();
 			}
-			const variableSchema = z.object(shape);
+			const variableSchema = z.strictObject(shape);
 
 			// Build a rich, context-aware prompt for variable generation
 			const variableDescriptions = variableNames
@@ -178,6 +182,7 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 					{ role: "system", content: variablePrompt },
 					{ role: "user", content: input.userRequest },
 				],
+				context.model,
 			);
 			variables = variableResult;
 		}

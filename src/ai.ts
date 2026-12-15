@@ -1,9 +1,3 @@
-import type OpenAI from "openai";
-import { zodResponseFormat } from "openai/helpers/zod";
-import type {
-	ChatCompletionCreateParamsNonStreaming,
-	ChatCompletionMessageParam,
-} from "openai/resources";
 import * as z from "zod/mini";
 import type { AudioRecording } from "@/AudioRecorder";
 import type { EditorState } from "@/actions/Action";
@@ -12,9 +6,9 @@ import { removeWhitespace } from "@/utils";
 import { flattenQuickAddChoices } from "@/utils/quickadd";
 import { generateRequestId, getOrCreateSessionId } from "@/utils/session";
 import { type TelemetryContext, withTelemetry } from "@/utils/withTelemetry";
-import { hasUsage } from "./api_types";
 import type { ContextBuilder } from "./ContextBuilder";
 import { logger } from "./logging";
+import type { ChatMessage, OpenAIClient } from "./openai";
 import { telemetry } from "./telemetry";
 import { TypedEvents } from "./types/TypedEvents";
 
@@ -34,14 +28,10 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 	constructor(
 		private plugin: AuralitePlugin,
 		private actionIds: string[],
-		private oai: OpenAI,
+		private oai: OpenAIClient,
 		private contextBuilder: ContextBuilder,
 	) {
 		super();
-	}
-
-	getOpenAI(): OpenAI {
-		return this.oai;
 	}
 
 	async transcribeAudio(audioData: AudioRecording): Promise<string> {
@@ -52,30 +42,18 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 		const requestId = telemetry.startRecording(model, "transcription");
 
 		try {
-			const response = await this.oai.audio.transcriptions.create(
-				{
-					file: new File(
-						[audioData.buffer],
-						`audio.${audioData.fileExtension}`,
-					),
-					model,
-				},
-				{ signal: this.abortController.signal },
+			const text = await this.oai.transcribe(
+				model,
+				audioData,
+				this.abortController.signal,
 			);
-
-			// Record transcription usage (estimate based on text length since Whisper API doesn't provide token counts)
-			const estimatedTokens = Math.ceil(response.text.length / 4); // ~4 chars per token as a rough estimate
-
-			// Finish recording telemetry
 			telemetry.finishRecording(requestId, {
-				promptTokens: 0, // Whisper/gpt-4o-transcribe doesn't have prompt tokens
-				completionTokens: estimatedTokens,
-				response: response,
+				promptTokens: 0,
+				completionTokens: telemetry.estimateTokenCount(text),
+				response: telemetry.isDebugMode() ? { text } : undefined,
 			});
-
-			this.trigger("transcriptionComplete", response.text);
-
-			return response.text;
+			this.trigger("transcriptionComplete", text);
+			return text;
 		} catch (error: unknown) {
 			// Record error in telemetry
 			if (error instanceof Error) {
@@ -84,15 +62,8 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 					completionTokens: 0,
 					error: error,
 				});
-
-				if (error.name === "AbortError") {
-					logger.error("Audio transcription was cancelled", { error });
-					throw new Error("Audio transcription cancelled");
-				}
 			}
-
-			logger.error("Error transcribing audio", { error });
-			throw new Error("Failed to transcribe audio");
+			throw error;
 		}
 	}
 
@@ -166,7 +137,7 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 
 				type PossibleContexts = keyof typeof possibleContexts;
 
-				const actionSchema = z.object({
+				const actionSchema = z.strictObject({
 					action: z
 						.enum(this.actionIds as [string, ...string[]])
 						.check(z.describe(actionsPrompt)),
@@ -273,226 +244,123 @@ export class AIManager extends TypedEvents<AIManagerEvents> {
 
 	async createStructuredChatCompletion<TSchema extends z.ZodMiniObject>(
 		schema: TSchema,
-		messages: Array<ChatCompletionMessageParam>,
+		messages: ChatMessage[],
 		modelOverride?: string,
 	): Promise<z.infer<TSchema>> {
-		this.abortController = new AbortController();
-
-		const context: TelemetryContext = {
-			sessionId: getOrCreateSessionId(),
-			actionId: "structured_completion",
-			requestId: generateRequestId(),
-			pluginVersion: this.plugin.manifest?.version,
-		};
-		const options = {
-			requestPayload: { messages },
-		};
-		const model = modelOverride || this.plugin.settings.OPENAI_MODEL;
-		const requestId = telemetry.startRecording(
-			model,
-			"structured_completion",
-			context,
-			options,
-		);
-
-		try {
-			const response = await this.oai.chat.completions.parse(
-				{
-					messages,
-					model,
-					response_format: zodResponseFormat(schema, "response"),
-				},
-				{ signal: this.abortController.signal },
-			);
-
-			const message = response.choices[0]?.message;
-			if (!message?.parsed) {
-				throw new Error(message?.refusal ?? "No structured output returned");
-			}
-
-			if (hasUsage(response)) {
-				telemetry.finishRecording(requestId, {
-					promptTokens: response.usage.prompt_tokens,
-					completionTokens: response.usage.completion_tokens,
-					totalTokens: response.usage.total_tokens,
-					response: telemetry.isDebugMode() ? response : undefined,
-				});
-			} else {
-				telemetry.finishRecording(requestId, {
-					promptTokens: telemetry.estimateTokenCount(JSON.stringify(messages)),
-					completionTokens: telemetry.estimateTokenCount(
-						JSON.stringify(message.parsed),
-					),
-					response: telemetry.isDebugMode() ? response : undefined,
-				});
-			}
-
-			return message.parsed as z.infer<TSchema>;
-		} catch (error: unknown) {
-			if (error instanceof Error) {
-				telemetry.finishRecording(requestId, {
-					promptTokens: telemetry.estimateTokenCount(JSON.stringify(messages)),
-					completionTokens: 0,
-					error: error,
-				});
-
-				if (error.name === "AbortError") {
-					logger.error("Chat completion was cancelled", { error });
-					throw new Error("Chat completion cancelled");
-				}
-			}
-
-			logger.error("Error creating chat completion", { error });
-			throw new Error("Failed to create chat completion");
-		}
+		return this.complete(messages, modelOverride, {
+			schema: z.toJSONSchema(schema, { target: "draft-7" }),
+			parse: (text) => schema.parse(JSON.parse(text)),
+		});
 	}
 
 	async createOpenAIChatCompletion(
-		messages: Array<ChatCompletionMessageParam>,
+		messages: ChatMessage[],
 		predictedContent?: string,
 		modelOverride?: string,
 	) {
-		this.abortController = new AbortController();
-
-		const context: TelemetryContext = {
-			sessionId: getOrCreateSessionId(),
-			actionId: "chat_completion",
-			requestId: generateRequestId(),
-			pluginVersion: this.plugin.manifest?.version,
-		};
-		const telemetryOptions = {
-			editMode: !!predictedContent,
-			requestPayload: telemetry.isDebugMode() ? { messages } : undefined,
-		};
-		const model = modelOverride || this.plugin.settings.OPENAI_MODEL;
-		const requestId = telemetry.startRecording(
-			model,
-			"chat_completion",
-			context,
-			telemetryOptions,
-		);
-
-		try {
-			const params: ChatCompletionCreateParamsNonStreaming = {
-				messages,
-				model,
-				...(predictedContent && {
-					prediction: { type: "content", content: predictedContent },
-				}),
-			};
-			const response = await this.oai.chat.completions.create(params, {
-				signal: this.abortController.signal,
-			});
-
-			// Record token usage
-			if (hasUsage(response)) {
-				telemetry.finishRecording(requestId, {
-					promptTokens: response.usage.prompt_tokens,
-					completionTokens: response.usage.completion_tokens,
-					totalTokens: response.usage.total_tokens,
-					response: telemetry.isDebugMode() ? response : undefined,
-				});
-			} else {
-				// If usage info isn't available, estimate from the messages and response
-				const promptText = JSON.stringify(messages);
-				const responseText = JSON.stringify(response);
-
-				telemetry.finishRecording(requestId, {
-					promptTokens: telemetry.estimateTokenCount(promptText),
-					completionTokens: telemetry.estimateTokenCount(responseText),
-					response: telemetry.isDebugMode() ? response : undefined,
-				});
-			}
-
-			return response;
-		} catch (error) {
-			if (error instanceof Error) {
-				// Record the error in telemetry
-				telemetry.finishRecording(requestId, {
-					promptTokens: telemetry.estimateTokenCount(JSON.stringify(messages)),
-					completionTokens: 0,
-					error: error,
-				});
-
-				if (error.name === "AbortError") {
-					logger.error("Chat completion was cancelled", { error });
-					throw new Error("Chat completion cancelled");
-				}
-			}
-
-			logger.error("Error creating chat completion", { error });
-			throw new Error("Failed to create chat completion");
-		}
+		return this.complete(messages, modelOverride, {
+			prediction: predictedContent,
+			parse: (text) => text,
+		});
 	}
 
-	async createOpenAIChatCompletionStream(
-		messages: Array<ChatCompletionMessageParam>,
+	private async complete<T>(
+		messages: ChatMessage[],
+		modelOverride: string | undefined,
+		options: {
+			schema?: object;
+			prediction?: string;
+			parse: (content: string) => T;
+		},
+	): Promise<T> {
+		this.abortController = new AbortController();
+		const { signal } = this.abortController;
+		const model = modelOverride || this.plugin.settings.OPENAI_MODEL;
+		const operation = options.schema
+			? "structured_completion"
+			: "chat_completion";
+		// Predicted outputs are only supported on the GPT-4o and GPT-4.1 families.
+		const prediction = [
+			"gpt-4o",
+			"gpt-4o-mini",
+			"gpt-4.1",
+			"gpt-4.1-mini",
+		].includes(model)
+			? options.prediction
+			: undefined;
+		return withTelemetry(
+			operation,
+			model,
+			{
+				sessionId: getOrCreateSessionId(),
+				actionId: operation,
+				requestId: generateRequestId(),
+				pluginVersion: this.plugin.manifest?.version,
+			},
+			async (requestId) => {
+				const response = await this.oai.complete({
+					messages,
+					model,
+					signal,
+					schema: options.schema,
+					prediction,
+				});
+				const parsed = options.parse(response.content);
+				telemetry.finishRecording(requestId, {
+					promptTokens:
+						response.usage?.prompt_tokens ??
+						telemetry.estimateTokenCount(JSON.stringify(messages)),
+					completionTokens:
+						response.usage?.completion_tokens ??
+						telemetry.estimateTokenCount(response.content),
+					totalTokens: response.usage?.total_tokens,
+					response: telemetry.isDebugMode() ? response : undefined,
+				});
+				return parsed;
+			},
+			() => ({
+				editMode: !!prediction,
+				requestPayload: telemetry.isDebugMode() ? { messages } : undefined,
+			}),
+		);
+	}
+
+	async *createOpenAIChatCompletionStream(
+		messages: ChatMessage[],
+		model: string = this.plugin.settings.OPENAI_MODEL,
 	) {
 		this.abortController = new AbortController();
-
-		const context: TelemetryContext = {
-			sessionId: getOrCreateSessionId(),
-			actionId: "chat_completion_stream",
-			requestId: generateRequestId(),
-			pluginVersion: this.plugin.manifest?.version,
-		};
-		const telemetryOptions = {
-			isStreaming: true,
-			requestPayload: telemetry.isDebugMode() ? { messages } : undefined,
-		};
+		const { signal } = this.abortController;
 		const requestId = telemetry.startRecording(
-			this.plugin.settings.OPENAI_MODEL,
+			model,
 			"chat_completion_stream",
-			context,
-			telemetryOptions,
+			{
+				sessionId: getOrCreateSessionId(),
+				actionId: "chat_completion_stream",
+				requestId: generateRequestId(),
+				pluginVersion: this.plugin.manifest?.version,
+			},
+			{
+				isStreaming: true,
+				requestPayload: telemetry.isDebugMode() ? { messages } : undefined,
+			},
 		);
-
+		let content = "";
+		let error: Error | undefined;
 		try {
-			// Create the original stream
-			const stream = await this.oai.chat.completions.create(
-				{
-					messages,
-					model: this.plugin.settings.OPENAI_MODEL,
-					stream: true,
-				},
-				{ signal: this.abortController.signal },
-			);
-
-			// Schedule telemetry recording for after stream completes
-			setTimeout(() => {
-				// Very crude estimate of token usage for streams
-				const promptTokens = telemetry.estimateTokenCount(
-					JSON.stringify(messages),
-				);
-				// For completions, we'll estimate based on the model (less accurate)
-				const completionTokens = Math.ceil(promptTokens * 1.5); // Rough estimate that completions are ~1.5x input size
-
-				telemetry.finishRecording(requestId, {
-					promptTokens,
-					completionTokens,
-					totalTokens: promptTokens + completionTokens,
-				});
-			}, 30000); // Wait 30 seconds to allow stream to complete
-
-			// Return the original stream without modification
-			return stream;
-		} catch (error) {
-			if (error instanceof Error) {
-				// Record the error in telemetry
-				telemetry.finishRecording(requestId, {
-					promptTokens: telemetry.estimateTokenCount(JSON.stringify(messages)),
-					completionTokens: 0,
-					error: error,
-				});
-
-				if (error.name === "AbortError") {
-					logger.error("Chat completion stream was cancelled", { error });
-					throw new Error("Chat completion stream cancelled");
-				}
+			for await (const text of this.oai.stream({ messages, model, signal })) {
+				content += text;
+				yield text;
 			}
-
-			logger.error("Error creating chat completion stream", { error });
-			throw new Error("Failed to create chat completion stream");
+		} catch (cause) {
+			error = cause instanceof Error ? cause : new Error(String(cause));
+			throw cause;
+		} finally {
+			telemetry.finishRecording(requestId, {
+				promptTokens: telemetry.estimateTokenCount(JSON.stringify(messages)),
+				completionTokens: telemetry.estimateTokenCount(content),
+				error,
+			});
 		}
 	}
 

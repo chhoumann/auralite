@@ -13,6 +13,7 @@ export class SilenceDetection extends TypedEvents<SilenceDetectionEvents> {
 	private silenceThreshold: number;
 	private silenceDuration: number;
 	private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+	private frame?: number;
 	private analyser: AnalyserNode | null = null;
 
 	constructor(options: SilenceDetectionOptions) {
@@ -47,13 +48,15 @@ export class SilenceDetection extends TypedEvents<SilenceDetectionEvents> {
 				this.resetSilenceTimer();
 			}
 
-			requestAnimationFrame(checkSilence);
+			this.frame = requestAnimationFrame(checkSilence);
 		};
 
-		requestAnimationFrame(checkSilence);
+		this.frame = requestAnimationFrame(checkSilence);
 	}
 
 	stop() {
+		if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+		this.analyser = null;
 		this.resetSilenceTimer();
 	}
 

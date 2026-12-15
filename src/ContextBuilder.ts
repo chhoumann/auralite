@@ -46,7 +46,6 @@ export class ContextBuilder {
 		return {
 			app: this.plugin.app,
 			plugin: this.plugin,
-			oai: aiManager.getOpenAI(),
 			ai: aiManager,
 			results: initialInput,
 			abortSignal: new AbortController().signal,

@@ -1,7 +1,6 @@
-import { markdown } from "@codemirror/lang-markdown";
 import { MergeView } from "@codemirror/merge";
-import { EditorView } from "@codemirror/view";
-import { basicSetup } from "codemirror";
+import { EditorState } from "@codemirror/state";
+import { EditorView, lineNumbers } from "@codemirror/view";
 import type { WorkspaceLeaf as ObsidianWorkspaceLeaf } from "obsidian";
 import { ItemView, MarkdownRenderer, setIcon } from "obsidian";
 
@@ -12,7 +11,6 @@ export class DiffReviewView extends ItemView {
 	private updated: string;
 	private onAccept: () => void;
 	private onReject: () => void;
-	private cmView: EditorView | null = null;
 	private mergeView: MergeView | null = null;
 	private previewMode: boolean = false;
 
@@ -41,6 +39,7 @@ export class DiffReviewView extends ItemView {
 	override async onOpen() {
 		const { contentEl } = this;
 		contentEl.empty();
+		contentEl.addClass("auralite-diff-review");
 
 		// Header and toggle
 		const header = contentEl.createEl("div", { cls: "auralite-diff-header" });
@@ -89,18 +88,19 @@ export class DiffReviewView extends ItemView {
 
 	private renderDiffOrPreview() {
 		if (!this.diffContainer) return;
+		this.mergeView?.destroy();
+		this.mergeView = null;
 		this.diffContainer.empty();
 
 		if (this.previewMode) {
-			this.diffContainer.addClass("auralite-diff-preview-mode");
 			const previewWrapper = this.diffContainer.createEl("div", {
 				cls: "auralite-diff-preview-wrapper",
 			});
 			const beforeCol = previewWrapper.createEl("div", {
-				cls: "auralite-diff-preview-col scroll-sync",
+				cls: "auralite-diff-preview-col",
 			});
 			const afterCol = previewWrapper.createEl("div", {
-				cls: "auralite-diff-preview-col scroll-sync",
+				cls: "auralite-diff-preview-col",
 			});
 			beforeCol.createEl("div", {
 				text: "Before",
@@ -128,32 +128,18 @@ export class DiffReviewView extends ItemView {
 				syncScroll(afterCol, beforeCol),
 			);
 		} else {
-			this.diffContainer.removeClass("auralite-diff-preview-mode");
-			// Render CodeMirror merge (diff) view
-			if (this.mergeView) {
-				this.mergeView.destroy();
-				this.mergeView = null;
-			}
+			const extensions = [
+				lineNumbers(),
+				EditorState.readOnly.of(true),
+				EditorView.editable.of(false),
+				EditorView.lineWrapping,
+			];
 			this.mergeView = new MergeView({
-				a: {
-					doc: this.original,
-					extensions: [basicSetup, markdown(), EditorView.editable.of(false)],
-				},
-				b: {
-					doc: this.updated,
-					extensions: [basicSetup, markdown(), EditorView.editable.of(false)],
-				},
+				a: { doc: this.original, extensions },
+				b: { doc: this.updated, extensions },
 				highlightChanges: true,
-				// EditorView.theme({ ... }) can be added to both a/b if desired
+				parent: this.diffContainer,
 			});
-			this.diffContainer.appendChild(this.mergeView.dom);
-			console.log("MergeView DOM appended", this.mergeView.dom);
-
-			// --- Make MergeView fill 80% of vertical space and sync scroll ---
-			this.diffContainer.style.height = "80vh";
-			this.mergeView.dom.style.height = "80vh";
-			this.mergeView.dom.style.maxHeight = "80vh";
-			this.mergeView.dom.style.minHeight = "0";
 
 			// Find the left and right editor scroll containers
 			const left = this.mergeView.dom.querySelector(
@@ -177,8 +163,6 @@ export class DiffReviewView extends ItemView {
 	}
 
 	override async onClose() {
-		this.cmView?.destroy();
-		this.cmView = null;
 		if (this.mergeView) {
 			this.mergeView.destroy();
 			this.mergeView = null;
