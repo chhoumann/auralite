@@ -1,8 +1,18 @@
-import { type App, PluginSettingTab, Setting } from "obsidian";
+import {
+	type App,
+	ConfirmationModal,
+	Notice,
+	PluginSettingTab,
+	SecretComponent,
+	Setting,
+	SettingGroup,
+	type SliderComponent,
+} from "obsidian";
 import type AuralitePlugin from "./main";
 
 export interface AuralitePluginSettings {
-	OPENAI_API_KEY: string;
+	OPENAI_SECRET_ID: string;
+	telemetryData?: unknown[];
 	OPENAI_MODEL: string;
 	SILENCE_DETECTION_ENABLED: boolean;
 	SILENCE_DURATION: number;
@@ -18,7 +28,7 @@ export interface AuralitePluginSettings {
 }
 
 export const DEFAULT_SETTINGS: AuralitePluginSettings = {
-	OPENAI_API_KEY: "",
+	OPENAI_SECRET_ID: "",
 	OPENAI_MODEL: "gpt-6-luna",
 	SILENCE_DETECTION_ENABLED: false,
 	SILENCE_DURATION: 2000,
@@ -83,98 +93,152 @@ export function migrateModels(data: Partial<AuralitePluginSettings>) {
 }
 
 export class AuraliteSettingsTab extends PluginSettingTab {
-	plugin: AuralitePlugin;
-
-	constructor(app: App, plugin: AuralitePlugin) {
+	constructor(
+		app: App,
+		private plugin: AuralitePlugin,
+	) {
 		super(app, plugin);
-		this.plugin = plugin;
 	}
 
 	override display(): void {
-		const { containerEl } = this;
-
+		const { containerEl, plugin } = this;
+		const { settings } = plugin;
 		containerEl.empty();
 
-		// 1. API & Authentication Section
-		const apiSection = containerEl.createDiv({
-			cls: "auralite-settings-section",
+		const openAI = new SettingGroup(containerEl).setHeading("OpenAI");
+		openAI.addSetting((setting) => {
+			setting.setName("OpenAI API key");
+			if (!this.app.secretStorage) {
+				setting.addDisplayValue((value) =>
+					value.setValue("Secret storage unavailable"),
+				);
+				return;
+			}
+			new SecretComponent(this.app, setting.controlEl)
+				.setValue(settings.OPENAI_SECRET_ID)
+				.onChange(async (id) => {
+					settings.OPENAI_SECRET_ID = id ?? "";
+					await plugin.saveSettings();
+				});
 		});
-		apiSection.createEl("h3", { text: "API & Authentication" });
-		apiSection.createEl("div", {
-			text: "Connect Auralite to OpenAI by providing your API key.",
-			cls: "auralite-settings-section-description",
-		});
-		this.addOpenAIApiKeySetting(apiSection);
-
-		// 2. AI Models Section
-		const modelSection = containerEl.createDiv({
-			cls: "auralite-settings-section",
-		});
-		modelSection.createEl("h3", { text: "AI Models" });
-		this.addModelSetting(modelSection, "OpenAI Model", "OPENAI_MODEL");
+		this.addModelSetting(openAI.listEl, "Assistant model", "OPENAI_MODEL");
 		this.addModelSetting(
-			modelSection,
-			"Transcription Model",
+			openAI.listEl,
+			"Transcription model",
 			"TRANSCRIPTION_MODEL",
 		);
 		if (
-			this.plugin.settings.OPENAI_MODEL !== DEFAULT_SETTINGS.OPENAI_MODEL ||
-			Object.keys(this.plugin.settings.actionModels ?? {}).length
+			settings.OPENAI_MODEL !== DEFAULT_SETTINGS.OPENAI_MODEL ||
+			Object.keys(settings.actionModels ?? {}).length
 		)
-			this.addPerActionModelSettings(modelSection);
+			this.addPerActionModelSettings();
 
-		containerEl.createEl("hr", { cls: "auralite-settings-divider" });
+		const recording = new SettingGroup(containerEl).setHeading("Recording");
+		let duration: SliderComponent;
+		new Setting(recording.listEl)
+			.setName("Stop after silence")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(settings.SILENCE_DETECTION_ENABLED)
+					.onChange(async (enabled) => {
+						plugin.toggleSilenceDetection(enabled);
+						duration.setDisabled(!enabled);
+						await plugin.saveSettings();
+					}),
+			);
+		new Setting(recording.listEl)
+			.setName("Silence duration (seconds)")
+			.addSlider((slider) => {
+				duration = slider
+					.setLimits(0.5, 10, 0.1)
+					.setValue(settings.SILENCE_DURATION / 1000)
+					.setDynamicTooltip()
+					.setDisabled(!settings.SILENCE_DETECTION_ENABLED)
+					.onChange(async (value) => {
+						settings.SILENCE_DURATION = Math.round(value * 1000);
+						plugin.updateSilenceDetectionOptions({
+							silenceDuration: settings.SILENCE_DURATION,
+						});
+						await plugin.saveSettings();
+					});
+			});
+		new Setting(recording.listEl)
+			.setName("Save audio recordings")
+			.setDesc(
+				"Embed the recording as a vault attachment after each transcript.",
+			)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(settings.SAVE_AUDIO_RECORDINGS)
+					.onChange(async (value) => {
+						settings.SAVE_AUDIO_RECORDINGS = value;
+						await plugin.saveSettings();
+					}),
+			);
 
-		// 3. Audio & Recording Section
-		const silenceSection = containerEl.createDiv({
-			cls: "auralite-settings-section",
-		});
-		silenceSection.createEl("h3", { text: "Audio & Recording" });
-		silenceSection.createEl("div", {
-			text: "Configure how Auralite handles audio input and silence detection.",
-			cls: "auralite-settings-section-description",
-		});
-		this.addSilenceDetectionSettings(silenceSection);
-		this.addSaveAudioRecordingsSetting(silenceSection);
+		new SettingGroup(containerEl).setHeading("Notes").addSetting((setting) =>
+			setting.setName("Default note template").addText((text) =>
+				text
+					.setPlaceholder("path/to/template.md")
+					.setValue(settings.DEFAULT_NOTE_TEMPLATE_PATH)
+					.onChange(async (value) => {
+						settings.DEFAULT_NOTE_TEMPLATE_PATH = value;
+						await plugin.saveSettings();
+					}),
+			),
+		);
 
-		// 4. Notes & Templates Section
-		const templateSection = containerEl.createDiv({
-			cls: "auralite-settings-section",
-		});
-		templateSection.createEl("h3", { text: "Notes & Templates" });
-		templateSection.createEl("div", {
-			text: "Set up default templates for new notes.",
-			cls: "auralite-settings-section-description",
-		});
-		this.addDefaultNoteTemplateSetting(templateSection);
-
-		// 5. Privacy & Telemetry Section
-		const telemetrySection = containerEl.createDiv({
-			cls: "auralite-settings-section",
-		});
-		telemetrySection.createEl("h3", { text: "Privacy & Telemetry" });
-		telemetrySection.createEl("div", {
-			text: "Control what data is collected and how it is used.",
-			cls: "auralite-settings-section-description",
-		});
-		this.addTelemetrySettings(telemetrySection);
+		const usage = new SettingGroup(containerEl).setHeading("Token usage");
+		new Setting(usage.listEl)
+			.setName("Track token usage locally")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(settings.TELEMETRY_ENABLED)
+					.onChange(async (enabled) => {
+						plugin.toggleTelemetry(enabled);
+						await plugin.saveSettings();
+					}),
+			);
+		new Setting(usage.listEl)
+			.setName("Statistics")
+			.addButton((button) =>
+				button.setButtonText("View").onClick(() => plugin.showTelemetryModal()),
+			)
+			.addButton((button) =>
+				button
+					.setButtonText("Clear data")
+					.setDestructive()
+					.onClick(() => this.confirmClear()),
+			);
+		new Setting(usage.listEl)
+			.setName("Debug logging")
+			.setDesc("Includes request and response content for this session.")
+			.addToggle((toggle) =>
+				toggle
+					.setValue(plugin.isTelemetryDebugMode())
+					.onChange((enabled) => plugin.toggleTelemetryDebugMode(enabled)),
+			);
 	}
 
-	addOpenAIApiKeySetting(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName("OpenAI API Key")
-			.setDesc("API key for OpenAI")
-			.addText((text) => {
-				text
-					.setPlaceholder("sk-...")
-					.setValue(this.plugin.settings.OPENAI_API_KEY)
-					.onChange(async (value) => {
-						this.plugin.settings.OPENAI_API_KEY = value;
-						await this.plugin.saveSettings();
-					});
-
-				text.inputEl.type = "password";
-			});
+	private confirmClear() {
+		new ConfirmationModal(this.app)
+			.setTitle("Clear all token usage history?")
+			.addButton((button) =>
+				button
+					.setButtonText("Clear data")
+					.setDestructive()
+					.setCta()
+					.onClick(async () => {
+						try {
+							await this.plugin.clearTelemetryData();
+						} catch {
+							new Notice("Could not clear token usage history.");
+							return true;
+						}
+					}),
+			)
+			.addCancelButton()
+			.open();
 	}
 
 	private addModelSetting(
@@ -185,7 +249,7 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 		const current = this.plugin.settings[key];
 		const setting = new Setting(containerEl).setName(name);
 		if (current === DEFAULT_SETTINGS[key]) {
-			setting.controlEl.setText(current);
+			setting.addDisplayValue((value) => value.setValue(current));
 			return;
 		}
 		setting.addDropdown((dropdown) =>
@@ -201,33 +265,15 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 		);
 	}
 
-	addPerActionModelSettings(containerEl: HTMLElement) {
-		const section = containerEl.createEl("details", {
-			cls: "auralite-settings-advanced",
-		});
-		section.createEl("summary", {
-			text: "Advanced: Per-Action Model Selection",
-			cls: "auralite-settings-advanced-summary",
-		});
-		section.createEl("div", {
-			text: "Override the LLM model for specific actions. If not set, the global model is used.",
-			cls: "setting-item-description",
-		});
-
-		const actions =
-			this.plugin.actionManager?.getAllActions?.().filter((a) => a.usesLLM) ??
-			[];
-		if (!actions.length) {
-			section.createEl("div", { text: "No actions registered yet." });
-			return;
-		}
-
-		for (const action of actions) {
+	private addPerActionModelSettings() {
+		const group = new SettingGroup(this.containerEl).setHeading(
+			"Models by action",
+		);
+		for (const action of this.plugin.actionManager.getAllActions()) {
+			if (!action.usesLLM) continue;
 			const actionId = action.id;
-			const label = action.description || actionId;
-			new Setting(section)
-				.setName(label)
-				.setDesc(`Model for action: ${actionId}`)
+			new Setting(group.listEl)
+				.setName(action.description || actionId)
 				.addDropdown((dropdown) => {
 					dropdown.addOption(
 						"",
@@ -251,135 +297,5 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 					});
 				});
 		}
-	}
-
-	addSilenceDetectionSettings(containerEl: HTMLElement) {
-		const silenceDetectionSetting = new Setting(containerEl)
-			.setName("Silence Detection")
-			.setDesc("Automatically stop recording after a period of silence")
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.SILENCE_DETECTION_ENABLED)
-					.onChange(async (value) => {
-						this.plugin.toggleSilenceDetection(value);
-						silenceDetectionSetting.components[1].setDisabled(!value);
-						await this.plugin.saveSettings();
-					}),
-			)
-			.addSlider((slider) =>
-				slider
-					.setLimits(0.5, 10, 0.1)
-					.setValue(this.plugin.settings.SILENCE_DURATION / 1000)
-					.setDynamicTooltip()
-					.setDisabled(!this.plugin.settings.SILENCE_DETECTION_ENABLED)
-					.onChange(async (value) => {
-						const durationMs = Math.round(value * 1000);
-						this.plugin.settings.SILENCE_DURATION = durationMs;
-						this.plugin.updateSilenceDetectionOptions({
-							silenceDuration: durationMs,
-						});
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		silenceDetectionSetting.components[1].setDisabled(
-			!this.plugin.settings.SILENCE_DETECTION_ENABLED,
-		);
-
-		silenceDetectionSetting.controlEl.createEl("span", {
-			text: "seconds",
-			cls: "setting-item-description",
-		});
-	}
-
-	addSaveAudioRecordingsSetting(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName("Save audio recordings")
-			.setDesc(
-				"Save each transcription recording as a vault attachment and embed it after the transcript.",
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.SAVE_AUDIO_RECORDINGS)
-					.onChange(async (value) => {
-						this.plugin.settings.SAVE_AUDIO_RECORDINGS = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-	}
-
-	addDefaultNoteTemplateSetting(containerEl: HTMLElement) {
-		new Setting(containerEl)
-			.setName("Default Note Template")
-			.setDesc(
-				"Path to the note to use as a template (leave empty for no template)",
-			)
-			.addText((text) =>
-				text
-					.setPlaceholder("path/to/template.md")
-					.setValue(this.plugin.settings.DEFAULT_NOTE_TEMPLATE_PATH)
-					.onChange(async (value) => {
-						this.plugin.settings.DEFAULT_NOTE_TEMPLATE_PATH = value;
-						await this.plugin.saveSettings();
-					}),
-			);
-	}
-
-	addTelemetrySettings(containerEl: HTMLElement) {
-		const telemetrySection = containerEl.createEl("div");
-		telemetrySection.createEl("h4", { text: "Telemetry" });
-
-		new Setting(telemetrySection)
-			.setName("Enable Token Usage Tracking")
-			.setDesc(
-				"Track token usage for debugging and performance analysis (data stays on your device)",
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.TELEMETRY_ENABLED)
-					.onChange(async (value) => {
-						this.plugin.settings.TELEMETRY_ENABLED = value;
-						this.plugin.toggleTelemetry(value);
-						await this.plugin.saveSettings();
-					}),
-			);
-
-		// Add debug mode toggle (hidden behind advanced settings)
-		const advancedSection = telemetrySection.createEl("details", {
-			cls: "auralite-settings-advanced",
-		});
-		advancedSection.createEl("summary", {
-			text: "Advanced Settings",
-			cls: "auralite-settings-advanced-summary telemetry-advanced-toggle",
-		});
-
-		new Setting(advancedSection)
-			.setName("Debug Mode")
-			.setDesc(
-				"Enable detailed request/response logging for debugging (developer use only)",
-			)
-			.addToggle((toggle) =>
-				toggle
-					.setValue(false) // Always default to false
-					.onChange((value) => {
-						// Don't persist this setting, it's for debugging only
-						this.plugin.toggleTelemetryDebugMode(value);
-					}),
-			);
-
-		// Add button to view telemetry data
-		new Setting(telemetrySection)
-			.setName("Token Usage Stats")
-			.setDesc("View token usage statistics and analytics")
-			.addButton((button) => {
-				button.setButtonText("View Stats").onClick(() => {
-					this.plugin.showTelemetryModal();
-				});
-			})
-			.addButton((button) => {
-				button.setButtonText("Clear Data").onClick(() => {
-					this.plugin.clearTelemetryData();
-				});
-			});
 	}
 }

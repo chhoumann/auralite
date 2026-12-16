@@ -1,7 +1,6 @@
-import { TFile } from "obsidian";
 import * as z from "zod/mini";
 import { logger } from "@/logging";
-import { openFile } from "@/obsidianUtils";
+import { isVaultFile, openFile } from "@/obsidianUtils";
 import { renderTemplate } from "@/TemplateEngine";
 import { removeWhitespace } from "@/utils";
 import { Action, type ActionContext } from "./Action";
@@ -58,21 +57,19 @@ export class CreateNoteAction extends Action<
 		);
 	}
 
-	private templateFileContent?: string;
-
 	protected override async preExecute(context: ActionContext): Promise<void> {
+		let templateFileContent: string | undefined;
 		const templatePath = context.plugin.settings.DEFAULT_NOTE_TEMPLATE_PATH;
 
 		if (templatePath) {
 			const templateFile =
 				context.app.vault.getAbstractFileByPath(templatePath);
-			if (templateFile instanceof TFile) {
-				this.templateFileContent =
-					await context.app.vault.cachedRead(templateFile);
+			if (isVaultFile(templateFile)) {
+				templateFileContent = await context.app.vault.cachedRead(templateFile);
 			}
 		}
 
-		const prompt = this.templateFileContent
+		const prompt = templateFileContent
 			? removeWhitespace(
 					`
 				You are tasked with creating content for a note based on a given template. The template uses specific syntax that you need to be aware of:
@@ -84,7 +81,7 @@ export class CreateNoteAction extends Action<
 				Here is the template you will be working with:
 
 				<template>
-				${this.templateFileContent}
+				${templateFileContent}
 				</template>
 
 				Your task is to generate ONLY the content that will replace {{content}} in the template. Do not include any other parts of the template in your response. It's crucial that you do not repeat or use any of the template syntax ({{title}}, {{date}}, or {{content}}) in your generated content.
@@ -129,7 +126,7 @@ export class CreateNoteAction extends Action<
 			const templateFile =
 				context.app.vault.getAbstractFileByPath(templatePath);
 
-			if (templateFile instanceof TFile) {
+			if (isVaultFile(templateFile)) {
 				const templateContent =
 					await context.app.vault.cachedRead(templateFile);
 				content = renderTemplate(templateContent, {

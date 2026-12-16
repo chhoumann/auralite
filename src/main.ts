@@ -1,5 +1,5 @@
 import type { App } from "obsidian";
-import { Notice, Plugin, TFile } from "obsidian";
+import { Notice, Plugin } from "obsidian";
 import type { AudioRecording } from "./AudioRecorder";
 import { AudioRecorder } from "./AudioRecorder";
 import {
@@ -19,8 +19,10 @@ import { AIManager } from "./ai";
 import { ContextBuilder } from "./ContextBuilder";
 import { registerCommands } from "./commands";
 import { logger } from "./logging";
+import { isExternalFile, isVaultFile } from "./obsidianUtils";
 import { OpenAIClient } from "./openai";
 import { createRecordingFilename } from "./recordings";
+import { migrateApiKey } from "./secrets";
 import {
 	SilenceDetection,
 	type SilenceDetectionOptions,
@@ -72,12 +74,22 @@ export default class AuralitePlugin extends Plugin {
 		}
 	}
 
+	getOpenAIKey(): string {
+		const id = this.settings.OPENAI_SECRET_ID;
+		if (!id) return "";
+		try {
+			return this.app.secretStorage.getSecret(id)?.trim() ?? "";
+		} catch {
+			return "";
+		}
+	}
+
 	private initializeAIManager() {
 		this.contextBuilder = new ContextBuilder(this);
 		this.aiManager = new AIManager(
 			this,
 			this.actionManager.getAllActionIds(),
-			new OpenAIClient(() => this.settings.OPENAI_API_KEY),
+			new OpenAIClient(() => this.getOpenAIKey()),
 			this.contextBuilder,
 		);
 	}
@@ -125,7 +137,12 @@ export default class AuralitePlugin extends Plugin {
 
 	private async setupCurrentTask(task: TranscribeTask | AssistantTask) {
 		this.currentTask?.cancel();
-		if (!this.settings.OPENAI_API_KEY.trim()) {
+		if (isExternalFile(this.app.workspace.getActiveFile())) {
+			task.finish();
+			new Notice("Open a note in the vault to use Auralite");
+			return;
+		}
+		if (!this.getOpenAIKey()) {
 			task.finish();
 			new Notice("Set an OpenAI API key in Auralite settings");
 			return;
@@ -165,17 +182,20 @@ export default class AuralitePlugin extends Plugin {
 		const data = (await this.loadData()) ?? {};
 		const changes = migrateModels(data);
 		const saved = { ...data, ...changes };
+		const keyChanged = migrateApiKey(this.app, saved);
 		this.settings = {
 			...DEFAULT_SETTINGS,
 			...saved,
 			actionModels: { ...saved.actionModels },
 		};
-		if (Object.keys(changes).length) {
+		if (keyChanged || Object.keys(changes).length) {
 			try {
 				// Persist only the migrated fields without rewriting telemetry or filling defaults.
 				await this.saveData(saved);
 			} catch {
-				logger.warn("Could not save updated models. Will retry on next load.");
+				logger.warn(
+					"Could not save migrated settings. Will retry on next load.",
+				);
 			}
 		}
 
@@ -233,7 +253,7 @@ export default class AuralitePlugin extends Plugin {
 
 	private async saveTranscription(filePath: string, transcription: string) {
 		const file = this.app.vault.getAbstractFileByPath(filePath);
-		if (file instanceof TFile) {
+		if (isVaultFile(file)) {
 			await this.app.vault.modify(file, transcription);
 		} else {
 			await this.app.vault.create(filePath, transcription);
@@ -310,6 +330,10 @@ export default class AuralitePlugin extends Plugin {
 		telemetry.setDebugMode(enabled);
 	}
 
+	isTelemetryDebugMode() {
+		return telemetry.isDebugMode();
+	}
+
 	/**
 	 * Show the telemetry modal with usage statistics
 	 */
@@ -320,8 +344,10 @@ export default class AuralitePlugin extends Plugin {
 	/**
 	 * Clear all collected telemetry data
 	 */
-	public clearTelemetryData(): void {
+	public async clearTelemetryData(): Promise<void> {
+		await this.saveData({ ...this.settings, telemetryData: [] });
 		telemetry.clearTokenUsage();
+		this.settings.telemetryData = [];
 	}
 
 	public isBusy(): boolean {

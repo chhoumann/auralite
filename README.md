@@ -30,8 +30,10 @@
 
 ### Setup
 1. Open Obsidian Settings → Auralite
-2. Enter your OpenAI API key
+2. Select **Link** next to **OpenAI API key**. Choose an existing secret or use **Add secret** to store your key, then save.
 3. Auralite uses `gpt-6-luna` for the assistant and `gpt-transcribe` for audio.
+
+On upgrade, Auralite copies your existing key to Obsidian’s secret storage and verifies it before removing the plaintext from `data.json`. If storage is unavailable, the key stays in `data.json` and Auralite retries on reload.
 
 ## 🎯 Core Commands
 
@@ -53,9 +55,13 @@
 **Command**: `Cancel Ongoing Operation`
 - Stop any AI task in progress
 
+### Obsidian CLI
+
+Run `obsidian auralite:status` to print JSON with key availability (`configured`), activity (`busy`), assistant and transcription models, and per-action overrides. This works without a key and makes no OpenAI request.
+
 ## 🔧 Model updates
 
-When you load Auralite after upgrading, it replaces retired and retiring models in your settings automatically. This includes per-action overrides. The assistant uses `gpt-6-luna` in place of the GPT-4.1 and GPT-4o models [retiring on January 14, 2027](https://developers.openai.com/api/docs/deprecations). Recordings use `gpt-transcribe` in place of `whisper-1`, `gpt-4o-transcribe` and `gpt-4o-mini-transcribe` ahead of February 26, 2027. Your API key, templates and usage history stay in place.
+When you load Auralite after upgrading, it replaces retired and retiring models in your settings automatically. This includes per-action overrides. The assistant uses `gpt-6-luna` in place of the GPT-4.1 and GPT-4o models [retiring on January 14, 2027](https://developers.openai.com/api/docs/deprecations). Recordings use `gpt-transcribe` in place of `whisper-1`, `gpt-4o-transcribe` and `gpt-4o-mini-transcribe` ahead of February 26, 2027. Your templates and usage history stay in place.
 
 ## 💡 Usage Tips
 
@@ -77,7 +83,7 @@ pnpm test
 pnpm run build  # Type-check source and tests, then build main.js
 ```
 
-The plugin files are `main.js`, `manifest.json` and `styles.css` at the repository root. The Obsidian 1.16.0 types introduce no new runtime API requirements. The minimum app version stays at 1.6.5.
+The plugin files are `main.js`, `manifest.json` and `styles.css` at the repository root. CI runs the live suite against Obsidian 1.13.4 and 1.15.1.
 
 ### Live tests
 
@@ -86,7 +92,7 @@ Install Obsidian with its CLI enabled. On headless Linux install Xvfb and xauth.
 ```bash
 pnpm run build
 eval "$(pnpm exec obsidian-e2e start --print-env)"
-pnpm run test:e2e
+HOME="$OBSIDIAN_E2E_OBSIDIAN_HOME" ./node_modules/.bin/vitest run --config vitest.e2e.config.mts
 pnpm run stop:e2e-obsidian
 ```
 
@@ -115,7 +121,7 @@ src/
 
 ## 📊 Requirements
 
-- **Obsidian**: Version 1.6.5 or higher
+- **Obsidian**: Version 1.13.4 or higher
 - **OpenAI API Key**: Required for AI features
 - **Microphone**: For voice input
 - **Internet Connection**: For AI processing

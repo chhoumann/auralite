@@ -1,5 +1,6 @@
-import { type Editor, type EditorPosition, MarkdownView } from "obsidian";
+import type { Editor, EditorPosition, MarkdownView } from "obsidian";
 import * as z from "zod/mini";
+import { getVaultView } from "@/obsidianUtils";
 import { createStreamingInserter, removeWhitespace } from "@/utils";
 import { Action, type ActionContext } from "./Action";
 
@@ -43,8 +44,7 @@ export class TranscribeAction extends Action<
 	}
 
 	protected override async preExecute(context: ActionContext): Promise<void> {
-		const activeView =
-			context.app.workspace.getActiveViewOfType(MarkdownView) ?? undefined;
+		const activeView = getVaultView(context.app);
 		const cursor = activeView?.editor.getCursor();
 
 		this.cursor = cursor;

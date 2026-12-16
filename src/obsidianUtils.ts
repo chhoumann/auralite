@@ -1,4 +1,30 @@
-import type { App, PaneType, SplitDirection, TFile } from "obsidian";
+import {
+	type App,
+	type PaneType,
+	type SplitDirection,
+	MarkdownView,
+	TExternalFile,
+	TFile,
+} from "obsidian";
+
+export function isExternalFile(file: unknown) {
+	return typeof TExternalFile === "function" && file instanceof TExternalFile;
+}
+
+export function isVaultFile(file: unknown): file is TFile {
+	return file instanceof TFile && !isExternalFile(file);
+}
+
+// The active note can change between recording and executing an action.
+export function getVaultView(app: App) {
+	const view = app.workspace.getActiveViewOfType(MarkdownView);
+	if (
+		isExternalFile(app.workspace.getActiveFile()) ||
+		isExternalFile(view?.file)
+	)
+		throw new Error("Open a note in the vault to use Auralite");
+	return view ?? undefined;
+}
 
 export type FileViewMode = "source" | "preview" | "default";
 
