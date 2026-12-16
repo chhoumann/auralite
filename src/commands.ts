@@ -4,6 +4,20 @@ import type AuralitePlugin from "./main";
 declare const __IS_DEV__: boolean;
 
 export function registerCommands(plugin: AuralitePlugin): void {
+	plugin.registerCliHandler?.(
+		"auralite:status",
+		"Show OpenAI key availability, activity and configured models as JSON",
+		null,
+		() =>
+			JSON.stringify({
+				configured: Boolean(plugin.getOpenAIKey()),
+				busy: plugin.isBusy(),
+				model: plugin.settings.OPENAI_MODEL,
+				transcriptionModel: plugin.settings.TRANSCRIPTION_MODEL,
+				actionModels: plugin.settings.actionModels,
+			}),
+	);
+
 	const commands: Array<Command> = [
 		{
 			id: "reload-auralite",

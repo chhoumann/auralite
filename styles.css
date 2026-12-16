@@ -275,80 +275,122 @@
 	--diff-removed-text: #a33a3a;
 }
 
-.auralite-settings-section {
-	margin-bottom: 2.5em;
-	padding: 1.5em 1.7em 1.2em 1.7em;
-	background: var(--background-secondary-alt, var(--background-secondary));
-	border-radius: 12px;
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
-}
-.auralite-settings-section h3 {
-	margin-top: 0;
-	margin-bottom: 0.4em;
-	font-size: 1.18em;
-	font-weight: 700;
-	color: var(--text-accent);
-	letter-spacing: 0.01em;
-}
-.auralite-settings-section-description {
-	color: var(--text-muted);
-	font-size: 0.99em;
-	margin: 0 0 1.2em 0;
-	padding-left: 0;
-}
-.auralite-settings-section .setting-item {
-	margin-bottom: 1.3em;
-}
-.auralite-settings-section .setting-item:last-child {
-	margin-bottom: 0;
-}
-.auralite-settings-section input[type="text"],
-.auralite-settings-section input[type="password"],
-.auralite-settings-section select {
-	min-height: 2.1em;
-	font-size: 1em;
-	border-radius: 6px;
-}
-.auralite-settings-section .setting-item-description {
-	color: var(--text-muted);
-	font-size: 0.97em;
-	margin-top: 0.2em;
-	margin-bottom: 0.7em;
-}
-.auralite-settings-divider {
-	border: none;
-	border-top: 1px solid var(--background-modifier-border);
-	margin: 2.5em 0 2.5em 0;
+.auralite-telemetry [class^="telemetry-"] {
+	margin-bottom: 20px;
+	overflow-x: auto;
 }
 
-/* --- Auralite SettingsTab Redesign Additions --- */
-.auralite-settings-section h4 {
-	margin-top: 0;
-	margin-bottom: 0.7em;
-	font-size: 1.13em;
-	font-weight: 600;
-	color: var(--text-accent);
-	letter-spacing: 0.01em;
+.auralite-telemetry table {
+	border-collapse: collapse;
+	width: 100%;
 }
-.auralite-settings-advanced {
-	margin-top: 1.1em;
-	margin-bottom: 0.7em;
-	background: none;
-	border-radius: 8px;
-	border: 1px dashed var(--background-modifier-border);
-	box-shadow: none;
-	padding: 0.5em 0.7em 0.5em 0.7em;
+
+.auralite-telemetry th, .auralite-telemetry td {
+	border: 1px solid var(--background-modifier-border);
+	padding: 8px;
+	text-align: left;
 }
-.auralite-settings-advanced-summary {
-	font-weight: 600;
-	color: var(--text-accent);
-	cursor: pointer;
-	font-size: 1em;
-	letter-spacing: 0.01em;
-	margin-bottom: 0.5em;
+
+.auralite-telemetry th {
+	background-color: var(--background-secondary);
 }
-.auralite-settings-advanced[open] > .auralite-settings-advanced-summary {
-	color: var(--interactive-accent);
+
+.auralite-telemetry tr:nth-child(even) {
+	background-color: var(--background-primary);
 }
-/* End Auralite SettingsTab Redesign Additions */
+
+.auralite-telemetry tr:nth-child(odd) {
+	background-color: var(--background-secondary-alt);
+}
+
+.auralite-telemetry .chart-container {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-end;
+	height: 200px;
+	margin-top: 20px;
+	gap: 5px;
+}
+
+.auralite-telemetry .bar-container {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	flex: 1;
+	min-width: 30px;
+}
+
+.auralite-telemetry .bar {
+	width: 100%;
+	position: relative;
+}
+
+.auralite-telemetry .bar::after {
+	content: attr(data-value);
+	position: absolute;
+	bottom: 100%;
+	left: 50%;
+	transform: translateX(-50%);
+	font-size: 10px;
+	opacity: 0;
+	transition: opacity 0.2s;
+	white-space: nowrap;
+	background: var(--background-primary);
+	padding: 2px 4px;
+	border-radius: 2px;
+}
+
+.auralite-telemetry .bar:hover::after {
+	opacity: 1;
+}
+
+.auralite-telemetry .prompt-bar {
+	background-color: var(--color-blue);
+}
+
+.auralite-telemetry .completion-bar {
+	background-color: var(--color-green);
+	margin-top: 1px;
+}
+
+.auralite-telemetry .bar-label {
+	margin-top: 5px;
+	font-size: 10px;
+	text-align: center;
+	transform: rotate(-45deg);
+	white-space: nowrap;
+	max-width: 100px;
+}
+
+.auralite-telemetry .chart-legend {
+	display: flex;
+	justify-content: center;
+	margin-top: 20px;
+	gap: 20px;
+}
+
+.auralite-telemetry .legend-item {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.auralite-telemetry .legend-color {
+	width: 15px;
+	height: 15px;
+	border-radius: 3px;
+}
+
+.auralite-telemetry .prompt-color {
+	background-color: var(--color-blue);
+}
+
+.auralite-telemetry .completion-color {
+	background-color: var(--color-green);
+}
+
+.auralite-telemetry .telemetry-no-data {
+	text-align: center;
+	margin: 40px 0;
+	font-style: italic;
+}

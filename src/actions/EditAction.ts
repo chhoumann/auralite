@@ -1,6 +1,6 @@
-import type { WorkspaceLeaf } from "obsidian";
-import { type Editor, MarkdownView, type TFile } from "obsidian";
+import type { Editor, TFile, WorkspaceLeaf } from "obsidian";
 import * as z from "zod/mini";
+import { getVaultView } from "@/obsidianUtils";
 import { DiffReviewView } from "@/components/DiffReviewView";
 import { extractUpdatedContent, mergeEdit } from "@/editContent";
 import { logger } from "@/logging";
@@ -70,15 +70,11 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 	}
 
 	protected override async preExecute(context: ActionContext): Promise<void> {
-		const file = context.app.workspace.getActiveFile();
+		const view = getVaultView(context.app);
+		const file = view?.file;
 
 		if (!file) {
 			throw new Error("No active file");
-		}
-
-		const view = context.app.workspace.getActiveViewOfType(MarkdownView);
-		if (!view) {
-			throw new Error("No active view");
 		}
 
 		this.activeEditor = view.editor;

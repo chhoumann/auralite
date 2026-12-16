@@ -1,6 +1,6 @@
 import { afterEach, expect, vi, test } from "vitest";
 import { EventEmitter } from "node:events";
-import { App } from "obsidian";
+import { App, type CliHandler, TExternalFile } from "obsidian";
 import manifest from "../manifest.json";
 
 vi.mock("@/logging", () => ({
@@ -9,6 +9,8 @@ vi.mock("@/logging", () => ({
 
 vi.mock("obsidian", async () => ({
 	...(await import("obsidian-test-kit/stub")),
+	TExternalFile: class
+		extends (await import("obsidian-test-kit/stub")).TFile {},
 	// The kit requires a DOM for PluginSettingTab and does not export Events.
 	PluginSettingTab: class {},
 	Events: class {
@@ -45,6 +47,14 @@ const { default: AuralitePlugin } = await import("../src/main");
 function pluginWithData(data: object | null) {
 	const plugin = new AuralitePlugin(new App(), manifest);
 	plugin.loadData = async () => data;
+	const secrets = new Map<string, string>();
+	Object.assign(plugin.app, {
+		secretStorage: {
+			getSecret: (id: string) => secrets.get(id) ?? null,
+			setSecret: (id: string, value: string) => secrets.set(id, value),
+			listSecrets: () => [...secrets.keys()],
+		},
+	});
 	return plugin;
 }
 
@@ -54,6 +64,114 @@ test("first run registers settings without an OpenAI API key", async () => {
 	plugin.addSettingTab = addSettingTab;
 	await plugin.onload();
 	expect(addSettingTab).toHaveBeenCalledTimes(1);
+});
+
+test.each(["OPENAI_API_KEY", "openAiApiKey"])(
+	"moves %s into secret storage before saving settings",
+	async (field) => {
+		const plugin = pluginWithData({ [field]: "legacy-key", unknown: 42 });
+		const store = plugin.app.secretStorage;
+		const write = vi.spyOn(store, "setSecret");
+		const read = vi.spyOn(store, "getSecret");
+		const save = vi.spyOn(plugin, "saveData");
+		await plugin.onload();
+		expect(
+			save,
+			"plaintext key was not migrated",
+		).toHaveBeenCalledExactlyOnceWith({
+			OPENAI_SECRET_ID: "auralite-openai-api-key",
+			unknown: 42,
+		});
+		expect(write).toHaveBeenCalledBefore(read);
+		expect(read).toHaveBeenCalledBefore(save);
+		expect(plugin.settings).not.toHaveProperty(field);
+		expect(store.getSecret("auralite-openai-api-key")).toBe("legacy-key");
+	},
+);
+
+test.each(["missing", "throw", "mismatch"])(
+	"keeps plaintext through model migration and unload if secret storage fails (%s)",
+	async (mode) => {
+		const plugin = pluginWithData({
+			OPENAI_API_KEY: "legacy-key",
+			OPENAI_MODEL: "gpt-4o",
+		});
+		if (mode === "missing") Reflect.deleteProperty(plugin.app, "secretStorage");
+		else
+			vi.spyOn(plugin.app.secretStorage, "setSecret").mockImplementation(() => {
+				if (mode === "throw") throw new Error("storage failed");
+			});
+		const save = vi.spyOn(plugin, "saveData");
+		await plugin.onload();
+		await plugin.onunload();
+		expect(save).toHaveBeenCalledTimes(2);
+		for (const [data] of save.mock.calls) {
+			expect(data).toMatchObject({
+				OPENAI_API_KEY: "legacy-key",
+				OPENAI_MODEL: "gpt-6-luna",
+			});
+		}
+	},
+);
+
+test("retries after a settings write failure without overwriting an existing secret", async () => {
+	const plugin = pluginWithData({ OPENAI_API_KEY: "legacy-key" });
+	const store = plugin.app.secretStorage;
+	store.setSecret("auralite-openai-api-key", "another-key");
+	const save = vi
+		.spyOn(plugin, "saveData")
+		.mockRejectedValueOnce(new Error("read only"));
+	await plugin.loadSettings();
+	await plugin.loadSettings();
+	expect(store.getSecret("auralite-openai-api-key")).toBe("another-key");
+	expect(store.listSecrets()).toHaveLength(2);
+	expect(save).toHaveBeenLastCalledWith({
+		OPENAI_SECRET_ID: "auralite-openai-api-key-2",
+	});
+});
+
+test("CLI reports live availability and models without exposing credentials", async () => {
+	const plugin = pluginWithData({
+		OPENAI_API_KEY: "legacy-key",
+		actionModels: { edit: "custom" },
+	});
+	const register = vi.fn<typeof plugin.registerCliHandler>();
+	plugin.registerCliHandler = register;
+	await plugin.onload();
+	expect(register).toHaveBeenCalledWith(
+		"auralite:status",
+		expect.any(String),
+		null,
+		expect.any(Function),
+	);
+	const status: CliHandler = register.mock.calls[0][3];
+	expect(JSON.parse(await status({}))).toEqual({
+		configured: true,
+		busy: false,
+		model: "gpt-6-luna",
+		transcriptionModel: "gpt-transcribe",
+		actionModels: { edit: "custom" },
+	});
+	vi.spyOn(plugin.app.secretStorage, "getSecret").mockImplementation(() => {
+		throw new Error("storage failed");
+	});
+	expect(JSON.parse(await status({})).configured).toBe(false);
+});
+
+test("external notes are excluded before reading any editor context", async () => {
+	const plugin = pluginWithData(null);
+	await plugin.onload();
+	const file = Object.create(TExternalFile.prototype);
+	const cachedRead = vi.fn(async () => "outside the vault");
+	Object.assign(plugin.app, {
+		workspace: { getActiveFile: () => file, getActiveViewOfType: () => null },
+		vault: { cachedRead },
+	});
+	await expect(
+		plugin.contextBuilder.captureEditorState(),
+		"external note context was captured",
+	).rejects.toThrow("vault");
+	expect(cachedRead).not.toHaveBeenCalled();
 });
 
 const originalDevices = navigator.mediaDevices;
@@ -145,7 +263,6 @@ test.each([
 		const data = {
 			OPENAI_MODEL: model,
 			actionModels: { write: model, edit: "custom" },
-			OPENAI_API_KEY: "key",
 			unknown: 42,
 		};
 		const plugin = pluginWithData(data);
@@ -239,7 +356,7 @@ async function assistant() {
 	return new AIManager(
 		plugin,
 		["create-note"],
-		new OpenAIClient(() => plugin.settings.OPENAI_API_KEY),
+		new OpenAIClient(() => plugin.getOpenAIKey()),
 		plugin.contextBuilder,
 	);
 }
@@ -306,6 +423,28 @@ test.each([
 	).rejects.toThrow();
 });
 
+test("OpenAI uses the migrated secret and picks up key rotation without reloading", async () => {
+	const plugin = pluginWithData({ OPENAI_API_KEY: "original-key" });
+	await plugin.onload();
+	const client = new OpenAIClient(() => plugin.getOpenAIKey());
+	const http = vi
+		.spyOn(globalThis, "fetch")
+		.mockImplementation(async () => structuredReply(note));
+	const request = {
+		model: "test",
+		messages: [],
+		signal: new AbortController().signal,
+	};
+	await client.complete(request);
+	plugin.app.secretStorage.setSecret("auralite-openai-api-key", "rotated-key");
+	await client.complete(request);
+	expect(
+		http.mock.calls.map(([, init]) =>
+			new Headers(init?.headers).get("Authorization"),
+		),
+	).toEqual(["Bearer original-key", "Bearer rotated-key"]);
+});
+
 test("migrated edit requests never send unsupported predictions", async () => {
 	const plugin = pluginWithData({
 		OPENAI_API_KEY: "test",
@@ -316,7 +455,7 @@ test("migrated edit requests never send unsupported predictions", async () => {
 	const ai = new AIManager(
 		plugin,
 		["edit"],
-		new OpenAIClient(() => plugin.settings.OPENAI_API_KEY),
+		new OpenAIClient(() => plugin.getOpenAIKey()),
 		plugin.contextBuilder,
 	);
 	const http = vi

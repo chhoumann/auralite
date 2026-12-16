@@ -1,4 +1,4 @@
-import { Modal, Notice } from "obsidian";
+import { Modal, Notice, SettingGroup } from "obsidian";
 import { type TimePeriodUsage, telemetry } from "./telemetry";
 
 export class TelemetryModal extends Modal {
@@ -11,54 +11,42 @@ export class TelemetryModal extends Modal {
 		| "errors" = "summary";
 
 	override onOpen() {
-		this.renderView();
+		this.setTitle("Token usage statistics");
+		this.contentEl.addClass("auralite-telemetry");
+		new SettingGroup(this.contentEl).addSetting((setting) =>
+			setting
+				.setName("Report")
+				.addDropdown((dropdown) =>
+					dropdown
+						.addOptions({
+							summary: "Summary",
+							daily: "Daily",
+							weekly: "Weekly",
+							monthly: "Monthly",
+							performance: "Performance",
+							errors: "Errors",
+						})
+						.setValue(this.currentView)
+						.onChange((value) => {
+							this.currentView = value as typeof this.currentView;
+							this.renderView(body);
+						}),
+				)
+				.addButton((button) =>
+					button
+						.setButtonText("Export CSV")
+						.onClick(() => this.exportTelemetry()),
+				),
+		);
+		this.contentEl.createEl("p", {
+			text: "Token counts and costs are estimates and may differ from OpenAI billing.",
+		});
+		const body = this.contentEl.createDiv();
+		this.renderView(body);
 	}
 
-	private renderView() {
-		const { contentEl } = this;
+	private renderView(contentEl: HTMLElement) {
 		contentEl.empty();
-
-		// Modal title and navigation
-		contentEl.createEl("h2", { text: "Token Usage Statistics" });
-
-		// Add disclaimer about estimation accuracy
-		contentEl.createEl("p", {
-			text: "Note: Token counts and costs are estimates and may not exactly match OpenAI billing.",
-			cls: "telemetry-disclaimer",
-		});
-
-		// Add view navigation
-		const navDiv = contentEl.createEl("div", { cls: "telemetry-nav" });
-
-		const views = [
-			{ id: "summary", label: "Summary" },
-			{ id: "daily", label: "Daily" },
-			{ id: "weekly", label: "Weekly" },
-			{ id: "monthly", label: "Monthly" },
-			{ id: "performance", label: "Performance" },
-			{ id: "errors", label: "Errors" },
-		];
-
-		for (const view of views) {
-			const button = navDiv.createEl("button", {
-				text: view.label,
-				cls: this.currentView === view.id ? "is-active" : "",
-			});
-			button.addEventListener("click", () => {
-				this.currentView = view.id as typeof this.currentView;
-				this.renderView();
-			});
-		}
-
-		// Export button
-		const actionDiv = contentEl.createEl("div", { cls: "telemetry-actions" });
-		const exportButton = actionDiv.createEl("button", {
-			text: "Export CSV",
-			cls: "mod-cta",
-		});
-		exportButton.addEventListener("click", () => this.exportTelemetry());
-
-		// Render the current view
 		switch (this.currentView) {
 			case "summary":
 				this.renderSummaryView(contentEl);
@@ -79,9 +67,6 @@ export class TelemetryModal extends Modal {
 				this.renderErrorsView(contentEl);
 				break;
 		}
-
-		// Add CSS for styling
-		this.addStyles(contentEl);
 	}
 
 	private renderSummaryView(contentEl: HTMLElement) {
@@ -393,16 +378,9 @@ export class TelemetryModal extends Modal {
 				return;
 			}
 
-			// Create and save the file
-			const fileName = `auralite-telemetry-${
-				new Date().toISOString().split("T")[0]
-			}.csv`;
-			const adapter = this.app.vault.adapter;
-
-			// Save in the root of the vault
-			const filePath = `${fileName}`;
-			await adapter.write(filePath, csvContent);
-
+			const timestamp = new Date().toISOString().replaceAll(":", "-");
+			const filePath = `auralite-telemetry-${timestamp}.csv`;
+			await this.app.vault.create(filePath, csvContent);
 			// Show success message with path
 			new Notice(`Telemetry data exported to ${filePath}`);
 		} catch (error) {
@@ -685,163 +663,6 @@ export class TelemetryModal extends Modal {
 			minute: "2-digit",
 			second: "2-digit",
 			hour12: false,
-		});
-	}
-
-	private addStyles(contentEl: HTMLElement) {
-		contentEl.createEl("style", {
-			text: `
-				.telemetry-summary, .telemetry-models, .telemetry-operations, .telemetry-recent, .telemetry-time-period, .telemetry-chart,
-.telemetry-perf-header, .telemetry-perf-overall, .telemetry-perf-models, .telemetry-perf-recent,
-.telemetry-error-header, .telemetry-error-overall, .telemetry-error-types, .telemetry-error-recent {
-					margin-bottom: 20px;
-					overflow-x: auto;
-				}
-				
-				.telemetry-nav, .telemetry-actions {
-					display: flex;
-					margin-bottom: 20px;
-					gap: 10px;
-				}
-				
-				button {
-					padding: 6px 12px;
-					border-radius: 4px;
-					background-color: var(--background-secondary);
-					border: 1px solid var(--background-modifier-border);
-					color: var(--text-normal);
-					cursor: pointer;
-				}
-				
-				button:hover {
-					background-color: var(--background-secondary-alt);
-				}
-				
-				button.is-active {
-					background-color: var(--interactive-accent);
-					color: var(--text-on-accent);
-				}
-				
-				button.mod-cta {
-					background-color: var(--interactive-accent);
-					color: var(--text-on-accent);
-				}
-				
-				table {
-					border-collapse: collapse;
-					width: 100%;
-				}
-				
-				th, td {
-					border: 1px solid var(--background-modifier-border);
-					padding: 8px;
-					text-align: left;
-				}
-				
-				th {
-					background-color: var(--background-secondary);
-				}
-				
-				tr:nth-child(even) {
-					background-color: var(--background-primary);
-				}
-				
-				tr:nth-child(odd) {
-					background-color: var(--background-secondary-alt);
-				}
-				
-				.chart-container {
-					display: flex;
-					justify-content: space-between;
-					align-items: flex-end;
-					height: 200px;
-					margin-top: 20px;
-					gap: 5px;
-				}
-				
-				.bar-container {
-					display: flex;
-					flex-direction: column;
-					align-items: center;
-					flex: 1;
-					min-width: 30px;
-				}
-				
-				.bar {
-					width: 100%;
-					position: relative;
-				}
-				
-				.bar::after {
-					content: attr(data-value);
-					position: absolute;
-					bottom: 100%;
-					left: 50%;
-					transform: translateX(-50%);
-					font-size: 10px;
-					opacity: 0;
-					transition: opacity 0.2s;
-					white-space: nowrap;
-					background: var(--background-primary);
-					padding: 2px 4px;
-					border-radius: 2px;
-				}
-				
-				.bar:hover::after {
-					opacity: 1;
-				}
-				
-				.prompt-bar {
-					background-color: var(--color-blue);
-				}
-				
-				.completion-bar {
-					background-color: var(--color-green);
-					margin-top: 1px;
-				}
-				
-				.bar-label {
-					margin-top: 5px;
-					font-size: 10px;
-					text-align: center;
-					transform: rotate(-45deg);
-					white-space: nowrap;
-					max-width: 100px;
-				}
-				
-				.chart-legend {
-					display: flex;
-					justify-content: center;
-					margin-top: 20px;
-					gap: 20px;
-				}
-				
-				.legend-item {
-					display: flex;
-					align-items: center;
-					gap: 5px;
-				}
-				
-				.legend-color {
-					width: 15px;
-					height: 15px;
-					border-radius: 3px;
-				}
-				
-				.prompt-color {
-					background-color: var(--color-blue);
-				}
-				
-				.completion-color {
-					background-color: var(--color-green);
-				}
-				
-				.telemetry-no-data {
-					text-align: center;
-					margin: 40px 0;
-					font-style: italic;
-				}
-			`,
 		});
 	}
 }

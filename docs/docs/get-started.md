@@ -1,6 +1,6 @@
 # Get started
 
-This guide will help you install and set up Auralite.
+Auralite requires Obsidian 1.13.4 or later.
 
 ## Installation
 
@@ -36,7 +36,12 @@ After installation, follow these steps to get started:
 
 1. Open Obsidian Settings.
 2. Navigate to the Auralite plugin settings.
-3. Enter your OpenAI API key in the designated field.
+3. Select **Link** next to **OpenAI API key**.
+4. Choose an existing secret or select **Add secret** to enter your key. Save your selection.
+
+When upgrading, Auralite moves your existing key into Obsidian’s secret storage. It removes the key from `data.json` only after reading back the same value. If migration fails, the key stays in `data.json` and Auralite retries on reload.
+
+Run `obsidian auralite:status` in the Obsidian CLI to check key availability and model settings without sending a request to OpenAI.
 
 ## Basic Usage
 

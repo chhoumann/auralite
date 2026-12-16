@@ -1,4 +1,4 @@
-import { MarkdownView, TFile } from "obsidian";
+import { getVaultView, isVaultFile } from "@/obsidianUtils";
 import type { ActionContext, EditorState } from "@/actions/Action";
 import type { AIManager } from "@/ai";
 import type AuralitePlugin from "@/main";
@@ -6,7 +6,7 @@ import type AuralitePlugin from "@/main";
 async function getActiveFileFormatted(plugin: AuralitePlugin) {
 	const file = plugin.app.workspace.getActiveFile();
 
-	if (!file || !(file instanceof TFile)) {
+	if (!isVaultFile(file)) {
 		return undefined;
 	}
 
@@ -21,8 +21,7 @@ export class ContextBuilder {
 	constructor(private plugin: AuralitePlugin) {}
 
 	async captureEditorState(): Promise<Partial<EditorState>> {
-		const activeView =
-			this.plugin.app.workspace.getActiveViewOfType(MarkdownView) ?? undefined;
+		const activeView = getVaultView(this.plugin.app);
 		const cursor = activeView?.editor.getCursor();
 		const line = cursor?.line;
 		const currentSelection = activeView?.editor.getSelection();
