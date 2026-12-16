@@ -9,19 +9,25 @@ const env = resolveObsidianEnvOptions();
 if (!env.expectedVaultPath || !process.env["OBSIDIAN_E2E_OBSIDIAN_HOME"])
 	throw new Error("Start the isolated obsidian-e2e instance first");
 
+// Obsidian does not await asynchronous unload saves. Suppress the outgoing
+// instance's telemetry flush before replacing or restoring its data.json.
+const suppressFlush = "app.plugins.plugins.auralite?.toggleTelemetry(false)";
+
 const context = createPluginHarness({
 	...env,
 	pluginId: "auralite",
 	beforeDataRestore: async (obsidian) => {
-		await obsidian.dev.evalJson("window.auraliteTest?.restore() ?? true");
+		await obsidian.dev.evalJson(
+			`window.auraliteTest?.restore(); ${suppressFlush}`,
+		);
 	},
 	symlinkArtifacts: ["manifest.json", "main.js", "styles.css"],
 	reload: { readyCommandId: "auralite:auralite-transcribe" },
 })("auralite");
 
 async function loadData(data: object | null) {
-	const { plugin } = context();
-	// Disable before seeding because Auralite flushes telemetry on unload.
+	const { obsidian, plugin } = context();
+	await obsidian.dev.evalJson(suppressFlush);
 	await plugin.disable();
 	// Writing via the harness snapshots data.json for automatic restoration.
 	await plugin.data().write(data ?? {});
