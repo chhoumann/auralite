@@ -1,6 +1,6 @@
 import { afterEach, expect, vi, test } from "vitest";
-import { EventEmitter } from "node:events";
-import { App, type CliHandler, TExternalFile } from "obsidian";
+import { App, TExternalFile } from "obsidian";
+import type { App as TestApp } from "obsidian-test-kit/stub";
 import manifest from "../manifest.json";
 
 vi.mock("@/logging", () => ({
@@ -9,22 +9,9 @@ vi.mock("@/logging", () => ({
 
 vi.mock("obsidian", async () => ({
 	...(await import("obsidian-test-kit/stub")),
-	TExternalFile: class
-		extends (await import("obsidian-test-kit/stub")).TFile {},
-	// The kit requires a DOM for PluginSettingTab and does not export Events.
-	PluginSettingTab: class {},
-	Events: class {
-		private emitter = new EventEmitter();
-		on(event: string, listener: (...args: unknown[]) => void) {
-			this.emitter.on(event, listener);
-			return { event, listener };
-		}
-		offref(ref: { event: string; listener: (...args: unknown[]) => void }) {
-			this.emitter.off(ref.event, ref.listener);
-		}
-		trigger(event: string, ...args: unknown[]) {
-			this.emitter.emit(event, ...args);
-		}
+	// The kit creates a DOM element when constructing a settings tab.
+	PluginSettingTab: class {
+		update() {}
 	},
 }));
 vi.mock("@/components/FloatingBar", () => ({
@@ -47,21 +34,12 @@ const { default: AuralitePlugin } = await import("../src/main");
 function pluginWithData(data: object | null) {
 	const plugin = new AuralitePlugin(new App(), manifest);
 	plugin.loadData = async () => data;
-	const secrets = new Map<string, string>();
-	Object.assign(plugin.app, {
-		secretStorage: {
-			getSecret: (id: string) => secrets.get(id) ?? null,
-			setSecret: (id: string, value: string) => secrets.set(id, value),
-			listSecrets: () => [...secrets.keys()],
-		},
-	});
 	return plugin;
 }
 
 test("first run registers settings without an OpenAI API key", async () => {
 	const plugin = pluginWithData(null);
-	const addSettingTab = vi.fn(() => {});
-	plugin.addSettingTab = addSettingTab;
+	const addSettingTab = vi.spyOn(plugin, "addSettingTab");
 	await plugin.onload();
 	expect(addSettingTab).toHaveBeenCalledTimes(1);
 });
@@ -135,17 +113,15 @@ test("CLI reports live availability and models without exposing credentials", as
 		OPENAI_API_KEY: "legacy-key",
 		actionModels: { edit: "custom" },
 	});
-	const register = vi.fn<typeof plugin.registerCliHandler>();
-	plugin.registerCliHandler = register;
 	await plugin.onload();
-	expect(register).toHaveBeenCalledWith(
-		"auralite:status",
-		expect.any(String),
-		null,
-		expect.any(Function),
-	);
-	const status: CliHandler = register.mock.calls[0][3];
-	expect(JSON.parse(await status({}))).toEqual({
+	const app = plugin.app as App & TestApp;
+	const command = app.cliHandlers.get("auralite:status")!;
+	expect(command).toMatchObject({
+		description: expect.any(String),
+		flags: null,
+		handler: expect.any(Function),
+	});
+	expect(JSON.parse(await command.handler({}))).toEqual({
 		configured: true,
 		busy: false,
 		model: "gpt-6-luna",
@@ -155,18 +131,16 @@ test("CLI reports live availability and models without exposing credentials", as
 	vi.spyOn(plugin.app.secretStorage, "getSecret").mockImplementation(() => {
 		throw new Error("storage failed");
 	});
-	expect(JSON.parse(await status({})).configured).toBe(false);
+	expect(JSON.parse(await command.handler({})).configured).toBe(false);
 });
 
 test("external notes are excluded before reading any editor context", async () => {
 	const plugin = pluginWithData(null);
 	await plugin.onload();
-	const file = Object.create(TExternalFile.prototype);
-	const cachedRead = vi.fn(async () => "outside the vault");
-	Object.assign(plugin.app, {
-		workspace: { getActiveFile: () => file, getActiveViewOfType: () => null },
-		vault: { cachedRead },
-	});
+	vi.spyOn(plugin.app.workspace, "getActiveFile").mockReturnValue(
+		new TExternalFile(),
+	);
+	const cachedRead = vi.spyOn(plugin.app.vault, "cachedRead");
 	await expect(
 		plugin.contextBuilder.captureEditorState(),
 		"external note context was captured",
