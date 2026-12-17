@@ -49,6 +49,7 @@
 	text-align: center;
 	padding: 8px 0;
 	line-height: 1.4;
+	white-space: pre-line;
 	transition: all 0.3s ease-in-out;
 }
 

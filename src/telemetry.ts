@@ -105,11 +105,12 @@ export class Telemetry {
 	private debugMode = false;
 	private maxLogSize = 1000; // Maximum number of records to keep
 
-	// Pricing per 1000 tokens in USD (updated 2025-03-16)
+	// Pricing per 1000 tokens in USD
 	private modelPricing: Record<string, ModelPricing> & {
 		default: ModelPricing;
 	} = {
 		"gpt-6-luna": { prompt: 0.0001, completion: 0.0005 },
+		"gpt-transcribe": { prompt: 0, completion: 0.006 },
 		"gpt-4.1": { prompt: 0.002, completion: 0.008 },
 		"gpt-4.1-mini": { prompt: 0.0002, completion: 0.0008 },
 		"gpt-4.1-nano": { prompt: 0.0001, completion: 0.0004 },
@@ -125,19 +126,16 @@ export class Telemetry {
 		default: { prompt: 0.001, completion: 0.002 },
 	};
 
-	// Storage key is not currently used - will be needed if we add persistence
-	// outside of the plugin settings
-
 	// Generate a unique ID for each request
 	private requestCounter = 0;
 
-	// Get default pricing for unknown models
-	private getDefaultPricing(): ModelPricing {
-		return this.modelPricing.default;
+	private getPricing(model: string): ModelPricing {
+		return Object.hasOwn(this.modelPricing, model)
+			? this.modelPricing[model]
+			: this.modelPricing.default;
 	}
 
-	private constructor() {
-		// Rotate logs if they exceed the maximum size
+	private rotateIfNeeded(): void {
 		if (this.tokenUsage.length > this.maxLogSize) {
 			logger.info(
 				`Telemetry log rotated, keeping last ${this.maxLogSize} records`,
@@ -145,6 +143,8 @@ export class Telemetry {
 			this.tokenUsage = this.tokenUsage.slice(-this.maxLogSize);
 		}
 	}
+
+	private constructor() {}
 
 	public static getInstance(): Telemetry {
 		if (!Telemetry.instance) {
@@ -214,19 +214,14 @@ export class Telemetry {
 
 		// Calculate estimated cost
 		if (usageWithTimestamp.estimatedCost === undefined) {
-			const pricing =
-				this.modelPricing[usage.model] || this.getDefaultPricing();
+			const pricing = this.getPricing(usage.model);
 			usageWithTimestamp.estimatedCost =
 				(usage.promptTokens / 1000) * pricing.prompt +
 				(usage.completionTokens / 1000) * pricing.completion;
 		}
 
-		// Enforce maximum log size
-		if (this.tokenUsage.length >= this.maxLogSize) {
-			this.tokenUsage.shift(); // Remove oldest entry
-		}
-
 		this.tokenUsage.push(usageWithTimestamp);
+		this.rotateIfNeeded();
 
 		// Log level depends on whether there was an error
 		if (usageWithTimestamp.hasError) {
@@ -290,6 +285,7 @@ export class Telemetry {
 				...item,
 				timestamp: new Date(item.timestamp),
 			})) as TokenUsage[];
+			this.rotateIfNeeded();
 
 			logger.info(`Loaded ${this.tokenUsage.length} telemetry records`);
 		} catch (error) {
@@ -424,8 +420,7 @@ export class Telemetry {
 			if (usage.estimatedCost !== undefined) {
 				summary.estimatedCost += usage.estimatedCost;
 			} else {
-				const pricing =
-					this.modelPricing[usage.model] || this.getDefaultPricing();
+				const pricing = this.getPricing(usage.model);
 				const promptCost = (usage.promptTokens / 1000) * pricing.prompt;
 				const completionCost =
 					(usage.completionTokens / 1000) * pricing.completion;
@@ -460,7 +455,7 @@ export class Telemetry {
 		promptTokens: number,
 		completionTokens: number,
 	): number {
-		const pricing = this.modelPricing[modelName] || this.getDefaultPricing();
+		const pricing = this.getPricing(modelName);
 		return (
 			(promptTokens / 1000) * pricing.prompt +
 			(completionTokens / 1000) * pricing.completion
@@ -516,6 +511,15 @@ export class Telemetry {
 		);
 	}
 
+	private escapeCSVCell(value: string | number): string {
+		const str = String(value);
+		const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+		if (/[",\r\n]/.test(safe)) {
+			return `"${safe.replaceAll('"', '""')}"`;
+		}
+		return safe;
+	}
+
 	/**
 	 * Export telemetry data to CSV format
 	 */
@@ -538,11 +542,13 @@ export class Telemetry {
 
 		// Create CSV rows
 		const rows = this.tokenUsage.map((usage) => {
-			const pricing =
-				this.modelPricing[usage.model] || this.getDefaultPricing();
 			const cost =
-				(usage.promptTokens / 1000) * pricing.prompt +
-				(usage.completionTokens / 1000) * pricing.completion;
+				usage.estimatedCost ??
+				this.estimateCost(
+					usage.model,
+					usage.promptTokens,
+					usage.completionTokens,
+				);
 
 			return [
 				usage.timestamp.toISOString(),
@@ -553,7 +559,7 @@ export class Telemetry {
 				usage.completionTokens,
 				usage.totalTokens,
 				cost.toFixed(6),
-			];
+			].map((cell) => this.escapeCSVCell(cell));
 		});
 
 		// Join headers and rows
@@ -604,6 +610,9 @@ export class Telemetry {
 		},
 	): string {
 		const requestId = context?.requestId || this.generateRequestId();
+		if (!this.enabled) {
+			return requestId;
+		}
 
 		if (this.debugMode && options?.requestPayload) {
 			logger.debug(`Starting API call ${requestId}`, {
@@ -635,6 +644,18 @@ export class Telemetry {
 		return requestId;
 	}
 
+	public hasActiveRequest(requestId: string): boolean {
+		return this.activeRequests.has(requestId);
+	}
+
+	public cancelRecording(requestId: string): boolean {
+		return this.activeRequests.delete(requestId);
+	}
+
+	public getActiveRequestCount(): number {
+		return this.activeRequests.size;
+	}
+
 	/**
 	 * Finish recording an API call and save the telemetry data
 	 */
@@ -648,25 +669,25 @@ export class Telemetry {
 			response?: unknown;
 		},
 	): void {
-		if (!this.enabled && !this.activeRequests.has(requestId)) {
-			return;
-		}
-
-		const endTime = Date.now();
 		const requestInfo = this.activeRequests.get(requestId);
-
 		if (!requestInfo) {
-			logger.warn(`No request found with ID ${requestId}`);
+			if (this.enabled) {
+				logger.warn(`No request found with ID ${requestId}`);
+			}
 			return;
 		}
 
 		this.activeRequests.delete(requestId);
+		if (!this.enabled) {
+			return;
+		}
+
+		const endTime = Date.now();
 
 		const totalTokens =
 			result.totalTokens ?? result.promptTokens + result.completionTokens;
 
-		const pricing =
-			this.modelPricing[requestInfo.model] || this.getDefaultPricing();
+		const pricing = this.getPricing(requestInfo.model);
 		const estimatedCost =
 			(result.promptTokens / 1000) * pricing.prompt +
 			(result.completionTokens / 1000) * pricing.completion;

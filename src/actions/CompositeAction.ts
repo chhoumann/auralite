@@ -19,17 +19,13 @@ export class CompositeAction extends Action<z.ZodMiniObject> {
 		if (this.parallel) {
 			await Promise.all(
 				this.actions.map((action) => {
-					if (context.abortSignal.aborted) {
-						throw new Error("Action cancelled");
-					}
+					context.abortSignal.throwIfAborted();
 					return action.execute(context);
 				}),
 			);
 		} else {
 			for (const action of this.actions) {
-				if (context.abortSignal.aborted) {
-					throw new Error("Action cancelled");
-				}
+				context.abortSignal.throwIfAborted();
 				await action.execute(context);
 			}
 		}

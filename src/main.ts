@@ -42,6 +42,7 @@ export default class AuralitePlugin extends Plugin {
 	private aiManager!: AIManager;
 	private silenceDetection?: SilenceDetection;
 	private currentTask?: TranscribeTask | AssistantTask;
+	private pushToTalkTask?: AssistantTask;
 	public TranscribeTaskConstructor: typeof TranscribeTask = TranscribeTask;
 
 	override async onload() {
@@ -120,35 +121,49 @@ export default class AuralitePlugin extends Plugin {
 		this.registerDomEvent(ribbonIcon, "mouseleave", this.handlePushToTalkEnd);
 	}
 
-	private handlePushToTalkStart = () => {
-		this.setupCurrentTask(
-			new AssistantTask(
-				this,
-				this.audioRecorder,
-				this.contextBuilder,
-				this.aiManager,
-			),
+	private handlePushToTalkStart = (event?: MouseEvent) => {
+		if (typeof event?.button === "number" && event.button !== 0) return;
+		const task = new AssistantTask(
+			this,
+			this.audioRecorder,
+			this.contextBuilder,
+			this.aiManager,
 		);
+		this.pushToTalkTask = task;
+		void this.setupCurrentTask(task);
 	};
 
 	private handlePushToTalkEnd = () => {
-		this.currentTask?.stop();
+		const task = this.pushToTalkTask;
+		if (!task) return;
+		this.pushToTalkTask = undefined;
+		if (this.currentTask === task) {
+			task.stop();
+		}
 	};
 
 	private async setupCurrentTask(task: TranscribeTask | AssistantTask) {
 		this.currentTask?.cancel();
+		if (this.pushToTalkTask && this.pushToTalkTask !== task) {
+			this.pushToTalkTask = undefined;
+		}
 		if (isExternalFile(this.app.workspace.getActiveFile())) {
+			if (this.pushToTalkTask === task) this.pushToTalkTask = undefined;
 			task.finish();
 			new Notice("Open a note in the vault to use Auralite");
 			return;
 		}
 		if (!this.getOpenAIKey()) {
+			if (this.pushToTalkTask === task) this.pushToTalkTask = undefined;
 			task.finish();
 			new Notice("Set an OpenAI API key in Auralite settings");
 			return;
 		}
 		this.currentTask = task;
 		task.on("taskFinished", () => {
+			if (this.pushToTalkTask === task) {
+				this.pushToTalkTask = undefined;
+			}
 			if (this.currentTask !== task) return;
 			this.currentTask = undefined;
 			this.silenceDetection?.stop();
@@ -261,6 +276,7 @@ export default class AuralitePlugin extends Plugin {
 	}
 
 	cancelOngoingOperation() {
+		this.pushToTalkTask = undefined;
 		this.currentTask?.cancel();
 		this.currentTask = undefined;
 	}

@@ -17,6 +17,11 @@ export class NoopAction extends Action<typeof NoopAction.inputSchema> {
 		);
 	}
 
+	override async execute(context: ActionContext): Promise<void> {
+		context.abortSignal.throwIfAborted();
+		await this.performAction({}, context);
+	}
+
 	protected async performAction(
 		_input: z.infer<typeof NoopAction.inputSchema>,
 		_context: ActionContext,

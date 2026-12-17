@@ -1,7 +1,8 @@
-import { getVaultView, isVaultFile } from "@/obsidianUtils";
 import type { ActionContext, EditorState } from "@/actions/Action";
 import type { AIManager } from "@/ai";
 import type AuralitePlugin from "@/main";
+import { getVaultView, isVaultFile } from "@/obsidianUtils";
+import type { RecordingSession } from "@/RecordingSession";
 
 async function getActiveFileFormatted(plugin: AuralitePlugin) {
 	const file = plugin.app.workspace.getActiveFile();
@@ -41,13 +42,15 @@ export class ContextBuilder {
 		aiManager: AIManager,
 		initialInput: Map<string, unknown>,
 		editorState: Partial<EditorState>,
+		session?: RecordingSession,
 	): ActionContext {
 		return {
 			app: this.plugin.app,
 			plugin: this.plugin,
 			ai: aiManager,
 			results: initialInput,
-			abortSignal: new AbortController().signal,
+			abortSignal: session?.signal ?? new AbortController().signal,
+			session,
 			state: {
 				editor: editorState,
 			},

@@ -43,22 +43,25 @@ export class FloatingBar {
 
 	private statusQueue: string[] = [];
 	private isProcessingQueue = false;
+	private removed = false;
 
 	public setStatus(message: string) {
+		if (this.removed) return;
 		this.statusQueue.push(message);
-		this.processStatusQueue();
+		void this.processStatusQueue();
 	}
 
 	private async processStatusQueue() {
 		if (this.isProcessingQueue) return;
 		this.isProcessingQueue = true;
 
-		while (this.statusQueue.length > 0) {
+		while (this.statusQueue.length > 0 && !this.removed) {
 			const status = this.statusQueue.shift();
-			if (status) {
+			if (status !== undefined) {
 				this._waveformContainer.hide();
 				this.statusContainer.show();
-				this.statusContainer.innerHTML = status.replace(/\n/g, "<br>");
+				this.statusContainer.empty();
+				this.statusContainer.textContent = status;
 				await delay(500);
 			}
 		}
@@ -73,6 +76,8 @@ export class FloatingBar {
 	}
 
 	public remove() {
+		this.removed = true;
+		this.statusQueue = [];
 		this.container.remove();
 	}
 }

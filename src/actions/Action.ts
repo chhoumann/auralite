@@ -3,7 +3,8 @@ import type * as z from "zod/mini";
 import type { AIManager } from "@/ai";
 import { logger } from "@/logging";
 import type AuralitePlugin from "@/main";
-import type { ChatMessage } from "@/openai";
+import type { ChatMessage, RequestTelemetryMetadata } from "@/openai";
+import type { RecordingSession } from "@/RecordingSession";
 import { renderTemplate } from "@/TemplateEngine";
 
 export type EditorState = {
@@ -25,6 +26,7 @@ export interface ActionContext {
 	ai: AIManager;
 	results: Map<string, unknown>;
 	abortSignal: AbortSignal;
+	session?: RecordingSession;
 	state: {
 		editor: Partial<EditorState>;
 	};
@@ -51,12 +53,22 @@ export abstract class Action<TInput extends z.ZodMiniObject> {
 		readonly structuredOutput: boolean = true,
 	) {}
 
-	async execute(context: ActionContext): Promise<void> {
-		await this.preExecute(context);
+	protected buildTelemetryMetadata(
+		context: ActionContext,
+	): RequestTelemetryMetadata {
+		return {
+			operation: `action_${this.id}`,
+			actionId: this.id,
+			sessionId: context.session?.id,
+			fileName: context.state.editor.currentFile?.name,
+			pluginVersion: context.plugin.manifest?.version,
+		};
+	}
 
-		if (context.abortSignal.aborted) {
-			throw new Error("Action cancelled");
-		}
+	async execute(context: ActionContext): Promise<void> {
+		context.abortSignal.throwIfAborted();
+		await this.preExecute(context);
+		context.abortSignal.throwIfAborted();
 
 		const prompt = renderTemplate(this.systemPrompt, context.results);
 
@@ -69,25 +81,34 @@ export abstract class Action<TInput extends z.ZodMiniObject> {
 		];
 
 		logger.debug("messages:", { msgs });
+		const telemetryMeta = this.buildTelemetryMetadata(context);
 
 		if (this.structuredOutput) {
 			const input = await context.ai.createStructuredChatCompletion(
 				this.inputSchema,
 				msgs,
 				context.model,
+				context.abortSignal,
+				telemetryMeta,
 			);
+			context.abortSignal.throwIfAborted();
 			await this.performAction(input, context);
 		} else if (this.supportsStreaming) {
 			const stream = context.ai.createOpenAIChatCompletionStream(
 				msgs,
 				context.model,
+				context.abortSignal,
+				telemetryMeta,
 			);
 			await this.performActionStream(stream, context);
 		} else {
 			const response = await context.ai.createOpenAIChatCompletion(
 				msgs,
 				context.model,
+				context.abortSignal,
+				telemetryMeta,
 			);
+			context.abortSignal.throwIfAborted();
 			await this.performAction(response, context);
 		}
 	}

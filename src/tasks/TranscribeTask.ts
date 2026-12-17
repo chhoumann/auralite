@@ -3,6 +3,7 @@ import type { EditorState } from "@/actions/Action";
 import { FloatingBar } from "@/components/FloatingBar";
 import { WaveformVisualizer } from "@/components/WaveformVisualizer";
 import { logger } from "@/logging";
+import { isAbortError } from "@/RecordingSession";
 import { appendRecordingEmbed } from "@/recordings";
 import { delay } from "@/utils";
 import { Task } from "./Task";
@@ -62,6 +63,7 @@ export class TranscribeTask extends Task {
 	protected async handleRecordingComplete(recording: AudioRecording) {
 		try {
 			this.editorState = await this.contextBuilder.captureEditorState();
+			this.session.throwIfAborted();
 			if (!this.editorState.cursor || !this.editorState.activeEditor) {
 				throw new Error("No cursor or active editor found");
 			}
@@ -74,9 +76,13 @@ export class TranscribeTask extends Task {
 				);
 			}
 
-			if (this.status === "cancelled") return;
+			this.session.throwIfAborted();
 			this.floatingBar?.setStatus("Transcribing...");
-			const transcription = await this.aiManager.transcribeAudio(recording);
+			const transcription = await this.aiManager.transcribeAudio(
+				recording,
+				this.session,
+			);
+			this.session.throwIfAborted();
 			const content = appendRecordingEmbed(transcription, recordingEmbed);
 
 			this.editorState.activeEditor.replaceRange(
@@ -85,12 +91,20 @@ export class TranscribeTask extends Task {
 			);
 			this.floatingBar?.setStatus("Added to editor");
 		} catch (error) {
-			if (this.status === "cancelled") return;
+			if (
+				this.session.aborted ||
+				this.status === "cancelled" ||
+				isAbortError(error)
+			) {
+				return;
+			}
 			logger.error("Error handling completed recording:", { error });
 			this.status = "error";
 			this.floatingBar?.setStatus("Error transcribing");
 		} finally {
-			await delay(3000);
+			if (!this.session.aborted && this.status !== "cancelled") {
+				await delay(3000);
+			}
 			this.finish();
 		}
 	}
