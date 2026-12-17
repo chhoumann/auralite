@@ -1,5 +1,6 @@
 import { type EventRef, Notice } from "obsidian";
 import type AuralitePlugin from "@/main";
+import { RecordingSession } from "@/RecordingSession";
 import { TypedEvents } from "@/types/TypedEvents";
 import type { AudioRecorder } from "../AudioRecorder";
 import type { AIManager } from "../ai";
@@ -22,6 +23,7 @@ type Status =
 
 export abstract class Task extends TypedEvents<TaskEventMap> {
 	public status: Status = "not started";
+	public readonly session: RecordingSession;
 
 	protected eventRefs: Map<EventProducer, EventRef[]> = new Map();
 
@@ -30,8 +32,10 @@ export abstract class Task extends TypedEvents<TaskEventMap> {
 		protected audioRecorder: AudioRecorder,
 		protected contextBuilder: ContextBuilder,
 		protected aiManager: AIManager,
+		session: RecordingSession = new RecordingSession(),
 	) {
 		super();
+		this.session = session;
 		this.setupEventListeners();
 	}
 
@@ -58,10 +62,10 @@ export abstract class Task extends TypedEvents<TaskEventMap> {
 	}
 
 	cancel(): void {
+		this.session.abort();
 		try {
 			this.audioRecorder.cancel();
 		} finally {
-			this.aiManager.cancel();
 			this.finish();
 			this.status = "cancelled";
 		}

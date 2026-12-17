@@ -6,11 +6,19 @@ import { ItemView, MarkdownRenderer, setIcon } from "obsidian";
 
 export const DIFF_REVIEW_VIEW_TYPE = "auralite-diff-review-view";
 
+export interface DiffReviewViewOptions {
+	signal?: AbortSignal;
+	onAbort?: () => void;
+}
+
 export class DiffReviewView extends ItemView {
 	private original: string;
 	private updated: string;
 	private onAccept: () => void;
 	private onReject: () => void;
+	private onAbort?: () => void;
+	private abortSignal?: AbortSignal;
+	private settled = false;
 	private mergeView: MergeView | null = null;
 	private previewMode: boolean = false;
 
@@ -20,13 +28,41 @@ export class DiffReviewView extends ItemView {
 		updated: string,
 		onAccept: () => void,
 		onReject: () => void,
+		options?: DiffReviewViewOptions,
 	) {
 		super(leaf);
 		this.original = original;
 		this.updated = updated;
 		this.onAccept = onAccept;
 		this.onReject = onReject;
+		this.abortSignal = options?.signal;
+		this.onAbort = options?.onAbort;
+		if (this.abortSignal) {
+			if (this.abortSignal.aborted) {
+				this.handleAbort();
+			} else {
+				this.abortSignal.addEventListener("abort", this.handleAbort, {
+					once: true,
+				});
+			}
+		}
 	}
+
+	private cleanupAbortListener() {
+		this.abortSignal?.removeEventListener("abort", this.handleAbort);
+	}
+
+	private handleAbort = () => {
+		if (this.settled) return;
+		this.settled = true;
+		this.cleanupAbortListener();
+		if (this.onAbort) {
+			this.onAbort();
+		} else {
+			this.onReject();
+		}
+		this.leaf.detach();
+	};
 
 	getViewType() {
 		return DIFF_REVIEW_VIEW_TYPE;
@@ -75,10 +111,16 @@ export class DiffReviewView extends ItemView {
 		const rejectBtn = actions.createEl("button", { text: "Reject Changes" });
 
 		acceptBtn.onclick = () => {
+			if (this.settled) return;
+			this.settled = true;
+			this.cleanupAbortListener();
 			this.onAccept();
 			this.leaf.detach();
 		};
 		rejectBtn.onclick = () => {
+			if (this.settled) return;
+			this.settled = true;
+			this.cleanupAbortListener();
 			this.onReject();
 			this.leaf.detach();
 		};
@@ -163,6 +205,11 @@ export class DiffReviewView extends ItemView {
 	}
 
 	override async onClose() {
+		this.cleanupAbortListener();
+		if (!this.settled) {
+			this.settled = true;
+			this.onReject();
+		}
 		if (this.mergeView) {
 			this.mergeView.destroy();
 			this.mergeView = null;

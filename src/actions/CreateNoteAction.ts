@@ -109,9 +109,7 @@ export class CreateNoteAction extends Action<
 		input: z.infer<typeof CreateNoteAction.inputSchema>,
 		context: ActionContext,
 	): Promise<void> {
-		if (context.abortSignal.aborted) {
-			throw new Error("Action cancelled");
-		}
+		context.abortSignal.throwIfAborted();
 
 		logger.debug("Creating note:", { input });
 

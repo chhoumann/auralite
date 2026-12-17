@@ -1,14 +1,26 @@
 import type { AudioRecording } from "./AudioRecorder";
+import { type Telemetry, telemetry } from "./telemetry";
+import { generateRequestId, getOrCreateSessionId } from "./utils/session";
+import { withTelemetry } from "./utils/withTelemetry";
 
 export interface ChatMessage {
 	role: "system" | "user";
 	content: string;
 }
 
+export interface RequestTelemetryMetadata {
+	operation?: string;
+	sessionId?: string;
+	actionId?: string;
+	fileName?: string;
+	pluginVersion?: string;
+}
+
 interface ChatRequest {
 	model: string;
 	messages: ChatMessage[];
 	signal: AbortSignal;
+	telemetry?: RequestTelemetryMetadata;
 }
 
 interface CompletionOptions extends ChatRequest {
@@ -65,15 +77,36 @@ async function* events(body: ReadableStream<Uint8Array>) {
 }
 
 export class OpenAIClient {
-	constructor(private readonly getApiKey: () => string) {}
+	constructor(
+		private readonly getApiKey: () => string,
+		private readonly telemetryRecorder: Telemetry = telemetry,
+	) {}
+
+	private requireApiKey(): string {
+		const key = this.getApiKey().trim();
+		if (!key) throw new Error("Set an OpenAI API key in Auralite settings");
+		return key;
+	}
+
+	private buildTelemetryContext(
+		operation: string,
+		meta?: RequestTelemetryMetadata,
+	) {
+		return {
+			sessionId: meta?.sessionId ?? getOrCreateSessionId(),
+			actionId: meta?.actionId ?? operation,
+			requestId: generateRequestId(),
+			fileName: meta?.fileName,
+			pluginVersion: meta?.pluginVersion,
+		};
+	}
 
 	private async post(
 		path: string,
 		body: FormData | Record<string, unknown>,
 		signal: AbortSignal,
 	) {
-		const key = this.getApiKey().trim();
-		if (!key) throw new Error("Set an OpenAI API key in Auralite settings");
+		const key = this.requireApiKey();
 		const headers = new Headers({ Authorization: `Bearer ${key}` });
 		if (!(body instanceof FormData))
 			headers.set("Content-Type", "application/json");
@@ -98,71 +131,180 @@ export class OpenAIClient {
 		model: string,
 		audio: AudioRecording,
 		signal: AbortSignal,
+		telemetryMeta?: RequestTelemetryMetadata,
 	): Promise<string> {
-		const body = new FormData();
-		body.append("model", model);
-		body.append(
-			"file",
-			new Blob([audio.buffer]),
-			`audio.${audio.fileExtension}`,
-		);
-		const response = await this.post("audio/transcriptions", body, signal);
-		const result = await response.json();
-		if (typeof result?.text !== "string")
-			throw new Error("Missing OpenAI transcription");
 		signal.throwIfAborted();
-		return result.text;
+		this.requireApiKey();
+		const operation = telemetryMeta?.operation ?? "transcription";
+		return withTelemetry(
+			operation,
+			model,
+			this.buildTelemetryContext(operation, telemetryMeta),
+			async (requestId) => {
+				const body = new FormData();
+				body.append("model", model);
+				body.append(
+					"file",
+					new Blob([audio.buffer]),
+					`audio.${audio.fileExtension}`,
+				);
+				const response = await this.post("audio/transcriptions", body, signal);
+				const result = await response.json();
+				if (typeof result?.text !== "string")
+					throw new Error("Missing OpenAI transcription");
+				signal.throwIfAborted();
+				this.telemetryRecorder.finishRecording(requestId, {
+					promptTokens: 0,
+					completionTokens: this.telemetryRecorder.estimateTokenCount(
+						result.text,
+					),
+					response: this.telemetryRecorder.isDebugMode()
+						? { text: result.text }
+						: undefined,
+				});
+				return result.text;
+			},
+			undefined,
+			this.telemetryRecorder,
+		);
 	}
 
-	async complete({ model, messages, signal, schema }: CompletionOptions) {
-		const response = await this.post(
-			"chat/completions",
-			{
-				model,
-				messages,
-				...(schema && {
-					response_format: {
-						type: "json_schema",
-						json_schema: { name: "response", strict: true, schema },
-					},
-				}),
-			},
-			signal,
-		);
-		const result = await response.json();
-		const choice = result?.choices?.[0];
-		checkFinish(choice?.finish_reason);
-		if (choice?.message?.refusal) throw new Error("OpenAI refused the request");
-		const content: unknown = choice?.message?.content;
-		if (typeof content !== "string")
-			throw new Error("Missing OpenAI completion");
+	async complete({
+		model,
+		messages,
+		signal,
+		schema,
+		telemetry: telemetryMeta,
+	}: CompletionOptions) {
 		signal.throwIfAborted();
-		return { content, usage: readUsage(result.usage) };
+		this.requireApiKey();
+		const operation =
+			telemetryMeta?.operation ??
+			(schema ? "structured_completion" : "chat_completion");
+		return withTelemetry(
+			operation,
+			model,
+			this.buildTelemetryContext(operation, telemetryMeta),
+			async (requestId) => {
+				const response = await this.post(
+					"chat/completions",
+					{
+						model,
+						messages,
+						...(schema && {
+							response_format: {
+								type: "json_schema",
+								json_schema: { name: "response", strict: true, schema },
+							},
+						}),
+					},
+					signal,
+				);
+				const result = await response.json();
+				const choice = result?.choices?.[0];
+				checkFinish(choice?.finish_reason);
+				if (choice?.message?.refusal)
+					throw new Error("OpenAI refused the request");
+				const content: unknown = choice?.message?.content;
+				if (typeof content !== "string")
+					throw new Error("Missing OpenAI completion");
+				signal.throwIfAborted();
+				const usage = readUsage(result.usage);
+				this.telemetryRecorder.finishRecording(requestId, {
+					promptTokens:
+						usage?.prompt_tokens ??
+						this.telemetryRecorder.estimateTokenCount(JSON.stringify(messages)),
+					completionTokens:
+						usage?.completion_tokens ??
+						this.telemetryRecorder.estimateTokenCount(content),
+					totalTokens: usage?.total_tokens,
+					response: this.telemetryRecorder.isDebugMode()
+						? { content, usage }
+						: undefined,
+				});
+				return { content, usage };
+			},
+			() => ({
+				requestPayload: this.telemetryRecorder.isDebugMode()
+					? { messages }
+					: undefined,
+			}),
+			this.telemetryRecorder,
+		);
 	}
 
 	async *stream({
 		model,
 		messages,
 		signal,
+		telemetry: telemetryMeta,
 	}: ChatRequest): AsyncGenerator<string> {
-		const response = await this.post(
-			"chat/completions",
-			{ model, messages, stream: true },
-			signal,
+		signal.throwIfAborted();
+		this.requireApiKey();
+		const operation = telemetryMeta?.operation ?? "chat_completion_stream";
+		const requestId = this.telemetryRecorder.startRecording(
+			model,
+			operation,
+			this.buildTelemetryContext(operation, telemetryMeta),
+			{
+				isStreaming: true,
+				requestPayload: this.telemetryRecorder.isDebugMode()
+					? { messages }
+					: undefined,
+			},
 		);
-		if (!response.body) throw new Error("Missing OpenAI stream");
-		for await (const event of events(response.body)) {
-			signal.throwIfAborted();
-			if (event?.error) throw new Error("OpenAI reported a streaming error");
-			const choice = event?.choices?.[0];
-			if (!choice && event?.usage) continue;
-			checkFinish(choice?.finish_reason);
-			if (choice?.delta?.refusal) throw new Error("OpenAI refused the request");
-			const content: unknown = choice?.delta?.content;
-			if (!choice?.delta || (content != null && typeof content !== "string")) {
-				throw new Error("Invalid OpenAI stream event");
+		let content = "";
+		let usage: Usage | undefined;
+		let error: Error | undefined;
+		try {
+			const response = await this.post(
+				"chat/completions",
+				{ model, messages, stream: true },
+				signal,
+			);
+			if (!response.body) throw new Error("Missing OpenAI stream");
+			for await (const event of events(response.body)) {
+				signal.throwIfAborted();
+				if (event?.error) throw new Error("OpenAI reported a streaming error");
+				const choice = event?.choices?.[0];
+				if (!choice && event?.usage) {
+					usage = readUsage(event.usage) ?? usage;
+					continue;
+				}
+				checkFinish(choice?.finish_reason);
+				if (choice?.delta?.refusal)
+					throw new Error("OpenAI refused the request");
+				const delta: unknown = choice?.delta?.content;
+				if (!choice?.delta || (delta != null && typeof delta !== "string")) {
+					throw new Error("Invalid OpenAI stream event");
+				}
+				if (delta) {
+					content += delta;
+					yield delta;
+				}
 			}
-			if (content) yield content;
+		} catch (cause) {
+			error = cause instanceof Error ? cause : new Error(String(cause));
+			throw cause;
+		} finally {
+			if (this.telemetryRecorder.hasActiveRequest(requestId)) {
+				this.telemetryRecorder.finishRecording(requestId, {
+					promptTokens:
+						usage?.prompt_tokens ??
+						(error && !content
+							? 0
+							: this.telemetryRecorder.estimateTokenCount(
+									JSON.stringify(messages),
+								)),
+					completionTokens:
+						usage?.completion_tokens ??
+						(error && !content
+							? 0
+							: this.telemetryRecorder.estimateTokenCount(content)),
+					totalTokens: usage?.total_tokens,
+					error,
+				});
+			}
 		}
 	}
 }

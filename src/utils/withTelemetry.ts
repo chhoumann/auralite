@@ -1,12 +1,18 @@
-import { telemetry } from "@/telemetry";
+import { type Telemetry, telemetry } from "@/telemetry";
 
 export interface TelemetryContext {
-	sessionId: string;
-	actionId: string;
-	requestId: string;
+	sessionId?: string;
+	actionId?: string;
+	requestId?: string;
 	fileName?: string;
 	pluginVersion?: string;
 	[key: string]: unknown;
+}
+
+export interface TelemetryRecordOptions {
+	isStreaming?: boolean;
+	editMode?: boolean;
+	requestPayload?: unknown;
 }
 
 export async function withTelemetry<T>(
@@ -14,9 +20,10 @@ export async function withTelemetry<T>(
 	model: string,
 	context: TelemetryContext,
 	fn: (requestId: string, context: TelemetryContext) => Promise<T>,
-	getPayload: () => Record<string, unknown> = () => ({}),
+	getPayload: () => TelemetryRecordOptions = () => ({}),
+	recorder: Telemetry = telemetry,
 ): Promise<T> {
-	const requestId = telemetry.startRecording(
+	const requestId = recorder.startRecording(
 		model,
 		operationName,
 		context,
@@ -25,11 +32,15 @@ export async function withTelemetry<T>(
 	try {
 		return await fn(requestId, context);
 	} catch (error) {
-		telemetry.finishRecording(requestId, {
-			promptTokens: 0,
-			completionTokens: 0,
-			error: error instanceof Error ? error : new Error(String(error)),
-		});
+		if (recorder.hasActiveRequest(requestId)) {
+			recorder.finishRecording(requestId, {
+				promptTokens: 0,
+				completionTokens: 0,
+				error: error instanceof Error ? error : new Error(String(error)),
+			});
+		}
 		throw error;
+	} finally {
+		recorder.cancelRecording(requestId);
 	}
 }

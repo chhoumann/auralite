@@ -1,9 +1,10 @@
 import type { Editor, TFile, WorkspaceLeaf } from "obsidian";
 import * as z from "zod/mini";
-import { getVaultView } from "@/obsidianUtils";
 import { DiffReviewView } from "@/components/DiffReviewView";
 import { extractUpdatedContent, mergeEdit } from "@/editContent";
 import { logger } from "@/logging";
+import { getVaultView } from "@/obsidianUtils";
+import { getAbortError } from "@/RecordingSession";
 import { removeWhitespace } from "@/utils";
 import { Action, type ActionContext } from "./Action";
 
@@ -113,8 +114,22 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 			throw new Error("No updated content found");
 		}
 
+		context.abortSignal.throwIfAborted();
+
 		// Show diff review view and await user decision
-		const result = await new Promise<EditActionStatus>((resolve) => {
+		const result = await new Promise<EditActionStatus>((resolve, reject) => {
+			let settled = false;
+			const finish = (status: EditActionStatus) => {
+				if (settled) return;
+				settled = true;
+				resolve(status);
+			};
+			const fail = (error: unknown) => {
+				if (settled) return;
+				settled = true;
+				reject(error);
+			};
+
 			const leaf = context.app.workspace.getLeaf("tab");
 			const view = new DiffReviewView(
 				leaf as WorkspaceLeaf,
@@ -122,21 +137,35 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 				updatedContent,
 				() => {
 					// Accept: run async logic, then resolve
-					(async () => {
+					void (async () => {
 						try {
 							await this.applyChanges(updatedContent, context);
-							resolve(EditActionStatus.APPLIED);
+							finish(EditActionStatus.APPLIED);
 						} catch {
-							resolve(EditActionStatus.ERROR);
+							finish(EditActionStatus.ERROR);
 						}
 					})();
 				},
 				() => {
-					resolve(EditActionStatus.REJECTED);
+					finish(EditActionStatus.REJECTED);
+				},
+				{
+					signal: context.abortSignal,
+					onAbort: () => {
+						fail(getAbortError(context.abortSignal));
+					},
 				},
 			);
 			context.ai.trigger("editReviewStarted");
-			leaf.open(view);
+			try {
+				void Promise.resolve(leaf.open(view)).catch((error) => {
+					fail(error);
+					void view.onClose();
+				});
+			} catch (error) {
+				fail(error);
+				void view.onClose();
+			}
 		});
 
 		if (result === EditActionStatus.APPLIED) {

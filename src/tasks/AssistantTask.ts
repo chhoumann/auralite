@@ -2,6 +2,7 @@ import type { AudioRecording } from "@/AudioRecorder";
 import { FloatingBar } from "@/components/FloatingBar";
 import { WaveformVisualizer } from "@/components/WaveformVisualizer";
 import { logger } from "@/logging";
+import { isAbortError } from "@/RecordingSession";
 import { Task } from "@/tasks/Task";
 import { delay } from "@/utils";
 
@@ -90,18 +91,32 @@ export class AssistantTask extends Task {
 		this.floatingBar?.setStatus("Transcribing...");
 		try {
 			const editorState = await this.contextBuilder.captureEditorState();
-			if (this.status === "cancelled") return;
-			const transcription = await this.aiManager.transcribeAudio(data);
+			this.session.throwIfAborted();
+			const transcription = await this.aiManager.transcribeAudio(
+				data,
+				this.session,
+			);
+			this.session.throwIfAborted();
 			if (__IS_DEV__) {
 				await this.plugin.saveTranscriptionForDev(transcription);
 			}
-			await this.aiManager.run(transcription, editorState);
+			this.session.throwIfAborted();
+			await this.aiManager.run(transcription, editorState, this.session);
 		} catch (error) {
-			if (this.status === "cancelled") return;
+			if (
+				this.session.aborted ||
+				this.status === "cancelled" ||
+				isAbortError(error)
+			) {
+				return;
+			}
 			logger.error("Assistant failed", { error });
+			this.status = "error";
 			this.floatingBar?.setStatus("Assistant failed");
 		} finally {
-			await delay(3000);
+			if (!this.session.aborted && this.status !== "cancelled") {
+				await delay(3000);
+			}
 			this.finish();
 		}
 	}

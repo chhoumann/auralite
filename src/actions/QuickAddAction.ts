@@ -111,6 +111,7 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 			choiceName: z.enum(allFullPaths as [string, ...string[]]),
 		});
 		const selectionPrompt = `Select the best matching QuickAdd action from the following list (use the exact full path). Only output a JSON object with { "choiceName": ... }:\n${allFullPaths.join("\n")}`;
+		const telemetryMeta = this.buildTelemetryMetadata(context);
 		const { choiceName: selectedChoiceName } =
 			await context.ai.createStructuredChatCompletion(
 				selectionSchema,
@@ -119,6 +120,8 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 					{ role: "user", content: input.userRequest },
 				],
 				context.model,
+				context.abortSignal,
+				telemetryMeta,
 			);
 		const selected = allChoices.find((c) => c.fullPath === selectedChoiceName);
 		if (!selected) {
@@ -183,10 +186,13 @@ export class QuickAddAction extends Action<typeof QuickAddAction.inputSchema> {
 					{ role: "user", content: input.userRequest },
 				],
 				context.model,
+				context.abortSignal,
+				telemetryMeta,
 			);
 			variables = variableResult;
 		}
 
+		context.abortSignal.throwIfAborted();
 		try {
 			await quickAdd.api.executeChoice(choice.name, variables);
 			results.set(this.id, {
