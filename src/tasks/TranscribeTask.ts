@@ -32,11 +32,9 @@ export class TranscribeTask extends Task {
 			this.handleRecordingStopped.bind(this),
 		);
 
-		this.addEvent(
-			this.audioRecorder,
-			"recordingComplete",
-			this.handleRecordingComplete.bind(this),
-		);
+		this.addEvent(this.audioRecorder, "recordingComplete", (recording) => {
+			void this.handleRecordingComplete(recording);
+		});
 	}
 
 	protected handleRecordingStarted() {
@@ -55,7 +53,7 @@ export class TranscribeTask extends Task {
 		this.floatingBar.show();
 	}
 
-	protected async handleRecordingStopped() {
+	protected handleRecordingStopped() {
 		this.waveformVisualizer?.stop();
 		this.floatingBar?.setStatus("Finished recording");
 	}

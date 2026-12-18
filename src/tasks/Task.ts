@@ -1,4 +1,4 @@
-import { type EventRef, Notice } from "obsidian";
+import { type EventRef, type Events, Notice } from "obsidian";
 import type AuralitePlugin from "@/main";
 import { RecordingSession } from "@/RecordingSession";
 import { TypedEvents } from "@/types/TypedEvents";
@@ -90,8 +90,11 @@ export abstract class Task extends TypedEvents<TaskEventMap> {
 		event: E,
 		listener: P["__events"][E],
 	): void {
-		// @ts-expect-error
-		this._addEvent(producer.on(event, listener), producer);
+		const ref = (producer as Events).on(
+			String(event),
+			listener as (...data: unknown[]) => void,
+		);
+		this._addEvent(ref, producer);
 	}
 
 	private _addEvent(ref: EventRef, producer: EventProducer): void {

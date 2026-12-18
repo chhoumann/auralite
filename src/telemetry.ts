@@ -281,10 +281,23 @@ export class Telemetry {
 
 		try {
 			// Convert ISO strings back to Date objects
-			this.tokenUsage = data.map((item) => ({
-				...item,
-				timestamp: new Date(item.timestamp),
-			})) as TokenUsage[];
+			this.tokenUsage = data.map((item: unknown) => {
+				const record =
+					typeof item === "object" && item !== null
+						? (item as Record<string, unknown>)
+						: {};
+				const rawTimestamp = record["timestamp"];
+				const timestamp =
+					typeof rawTimestamp === "string" ||
+					typeof rawTimestamp === "number" ||
+					rawTimestamp instanceof Date
+						? new Date(rawTimestamp)
+						: new Date(Number.NaN);
+				return {
+					...record,
+					timestamp,
+				} as TokenUsage;
+			});
 			this.rotateIfNeeded();
 
 			logger.info(`Loaded ${this.tokenUsage.length} telemetry records`);

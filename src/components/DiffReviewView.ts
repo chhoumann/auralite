@@ -2,7 +2,7 @@ import { MergeView } from "@codemirror/merge";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import type { WorkspaceLeaf as ObsidianWorkspaceLeaf } from "obsidian";
-import { ItemView, MarkdownRenderer, setIcon } from "obsidian";
+import { Component, ItemView, MarkdownRenderer, setIcon } from "obsidian";
 
 export const DIFF_REVIEW_VIEW_TYPE = "auralite-diff-review-view";
 
@@ -20,6 +20,7 @@ export class DiffReviewView extends ItemView {
 	private abortSignal?: AbortSignal;
 	private settled = false;
 	private mergeView: MergeView | null = null;
+	private previewComponent: Component | null = null;
 	private previewMode: boolean = false;
 
 	constructor(
@@ -78,7 +79,7 @@ export class DiffReviewView extends ItemView {
 		contentEl.addClass("auralite-diff-review");
 
 		// Header and toggle
-		const header = contentEl.createEl("div", { cls: "auralite-diff-header" });
+		const header = contentEl.createDiv({ cls: "auralite-diff-header" });
 		header.createEl("h2", { text: "Review File Changes" });
 
 		const toggle = header.createEl("button", { cls: "auralite-diff-toggle" });
@@ -96,14 +97,14 @@ export class DiffReviewView extends ItemView {
 		};
 
 		// Diff/preview container
-		const diffContainer = contentEl.createEl("div", {
+		const diffContainer = contentEl.createDiv({
 			cls: "auralite-diff-cm6-container",
 		});
 		this.diffContainer = diffContainer;
 		this.renderDiffOrPreview();
 
 		// Action buttons
-		const actions = contentEl.createEl("div", { cls: "auralite-diff-actions" });
+		const actions = contentEl.createDiv({ cls: "auralite-diff-actions" });
 		const acceptBtn = actions.createEl("button", {
 			text: "Accept Changes",
 			cls: "mod-cta",
@@ -128,32 +129,54 @@ export class DiffReviewView extends ItemView {
 
 	private diffContainer: HTMLElement | null = null;
 
+	private resetPreviewComponent() {
+		if (this.previewComponent) {
+			this.removeChild(this.previewComponent);
+			this.previewComponent = null;
+		}
+	}
+
 	private renderDiffOrPreview() {
 		if (!this.diffContainer) return;
 		this.mergeView?.destroy();
 		this.mergeView = null;
+		this.resetPreviewComponent();
 		this.diffContainer.empty();
 
 		if (this.previewMode) {
-			const previewWrapper = this.diffContainer.createEl("div", {
+			const previewComponent = this.addChild(new Component());
+			this.previewComponent = previewComponent;
+			const previewWrapper = this.diffContainer.createDiv({
 				cls: "auralite-diff-preview-wrapper",
 			});
-			const beforeCol = previewWrapper.createEl("div", {
+			const beforeCol = previewWrapper.createDiv({
 				cls: "auralite-diff-preview-col",
 			});
-			const afterCol = previewWrapper.createEl("div", {
+			const afterCol = previewWrapper.createDiv({
 				cls: "auralite-diff-preview-col",
 			});
-			beforeCol.createEl("div", {
+			beforeCol.createDiv({
 				text: "Before",
 				cls: "auralite-diff-preview-label",
 			});
-			afterCol.createEl("div", {
+			afterCol.createDiv({
 				text: "After",
 				cls: "auralite-diff-preview-label",
 			});
-			MarkdownRenderer.renderMarkdown(this.original, beforeCol, "", this);
-			MarkdownRenderer.renderMarkdown(this.updated, afterCol, "", this);
+			void MarkdownRenderer.render(
+				this.app,
+				this.original,
+				beforeCol,
+				"",
+				previewComponent,
+			);
+			void MarkdownRenderer.render(
+				this.app,
+				this.updated,
+				afterCol,
+				"",
+				previewComponent,
+			);
 
 			// --- Scroll sync logic ---
 			let isSyncing = false;
@@ -214,6 +237,7 @@ export class DiffReviewView extends ItemView {
 			this.mergeView.destroy();
 			this.mergeView = null;
 		}
+		this.resetPreviewComponent();
 		this.diffContainer = null;
 		this.contentEl.empty();
 	}

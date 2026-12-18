@@ -10,24 +10,28 @@ export class TypedEvents<T> extends Events {
 	 */
 	readonly __events!: T;
 
-	// @ts-expect-error
+	// @ts-expect-error Narrow Obsidian's stringly-typed Events.on to typed event maps.
 	override on<K extends keyof T>(
 		event: K,
-		callback: T[K] extends (...args: any[]) => void ? T[K] : never,
+		callback: T[K] extends (...args: never[]) => void ? T[K] : never,
 		ctx?: unknown,
 	): EventRef {
-		return super.on(event as string, callback, ctx);
+		return super.on(
+			event as string,
+			callback as (...data: unknown[]) => unknown,
+			ctx,
+		);
 	}
 
-	// @ts-expect-error
+	// @ts-expect-error Narrow Obsidian's stringly-typed Events.off to typed event maps.
 	override off<K extends keyof T>(
 		event: K,
-		callback: T[K] extends (...args: any[]) => void ? T[K] : never,
+		callback: T[K] extends (...args: never[]) => void ? T[K] : never,
 	): void {
-		super.off(event as string, callback);
+		super.off(event as string, callback as (...data: unknown[]) => unknown);
 	}
 
-	// @ts-expect-error
+	// @ts-expect-error Narrow Obsidian's stringly-typed Events.trigger to typed event maps.
 	override trigger<K extends keyof T>(
 		event: K,
 		...args: T[K] extends (...args: infer P) => void ? P : never

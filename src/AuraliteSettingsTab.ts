@@ -152,7 +152,6 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 				duration = slider
 					.setLimits(0.5, 10, 0.1)
 					.setValue(settings.SILENCE_DURATION / 1000)
-					.setDynamicTooltip()
 					.setDisabled(!settings.SILENCE_DETECTION_ENABLED)
 					.onChange(async (value) => {
 						settings.SILENCE_DURATION = Math.round(value * 1000);

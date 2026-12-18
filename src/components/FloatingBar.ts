@@ -11,14 +11,14 @@ export class FloatingBar {
 	}
 
 	constructor(parentElement: HTMLElement) {
-		this.container = parentElement.createEl("div", {
+		this.container = parentElement.createDiv({
 			cls: "auralite-floating-bar-container",
 		});
-		this.bar = this.container.createEl("div", { cls: "auralite-floating-bar" });
-		this._waveformContainer = this.bar.createEl("div", {
+		this.bar = this.container.createDiv({ cls: "auralite-floating-bar" });
+		this._waveformContainer = this.bar.createDiv({
 			cls: "auralite-waveform-container",
 		});
-		this.statusContainer = this.bar.createEl("div", {
+		this.statusContainer = this.bar.createDiv({
 			cls: "auralite-status-container",
 		});
 

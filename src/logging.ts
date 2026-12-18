@@ -37,10 +37,10 @@ class Logger {
 		if (logMessage.level >= this.currentLogLevel) {
 			switch (logMessage.level) {
 				case LogLevel.DEBUG:
-					console.log(logMessage);
+					console.debug(logMessage);
 					break;
 				case LogLevel.INFO:
-					console.log(logMessage);
+					console.debug(logMessage);
 					break;
 				case LogLevel.WARN:
 					console.warn(logMessage);
@@ -49,7 +49,7 @@ class Logger {
 					console.error(logMessage);
 					break;
 				default:
-					console.log("Unknown log level", logMessage);
+					console.warn("Unknown log level", logMessage);
 					break;
 			}
 		}

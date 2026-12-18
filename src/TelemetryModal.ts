@@ -75,7 +75,7 @@ export class TelemetryModal extends Modal {
 		const recentUsage = telemetry.getRecentTokenUsage(10); // Last 10 operations
 
 		// Create summary section
-		const summarySection = contentEl.createEl("div", {
+		const summarySection = contentEl.createDiv({
 			cls: "telemetry-summary",
 		});
 		summarySection.createEl("h3", { text: "Usage Summary" });
@@ -115,7 +115,7 @@ export class TelemetryModal extends Modal {
 		);
 
 		// Create models section
-		const modelsSection = contentEl.createEl("div", {
+		const modelsSection = contentEl.createDiv({
 			cls: "telemetry-models",
 		});
 		modelsSection.createEl("h3", { text: "Usage by Model" });
@@ -158,7 +158,7 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Create operations section
-		const operationsSection = contentEl.createEl("div", {
+		const operationsSection = contentEl.createDiv({
 			cls: "telemetry-operations",
 		});
 		operationsSection.createEl("h3", { text: "Usage by Operation" });
@@ -178,7 +178,7 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Recent operations
-		const recentSection = contentEl.createEl("div", {
+		const recentSection = contentEl.createDiv({
 			cls: "telemetry-recent",
 		});
 		recentSection.createEl("h3", { text: "Recent Operations" });
@@ -236,7 +236,7 @@ export class TelemetryModal extends Modal {
 		// Title based on period
 		const periodTitle =
 			period === "day" ? "Daily" : period === "week" ? "Weekly" : "Monthly";
-		const timeSection = contentEl.createEl("div", {
+		const timeSection = contentEl.createDiv({
 			cls: "telemetry-time-period",
 		});
 		timeSection.createEl("h3", { text: `${periodTitle} Token Usage` });
@@ -273,10 +273,10 @@ export class TelemetryModal extends Modal {
 		data: TimePeriodUsage[],
 		period: "day" | "week" | "month",
 	) {
-		const chartSection = contentEl.createEl("div", { cls: "telemetry-chart" });
+		const chartSection = contentEl.createDiv({ cls: "telemetry-chart" });
 		chartSection.createEl("h3", { text: "Token Usage Visualization" });
 
-		const chartContainer = chartSection.createEl("div", {
+		const chartContainer = chartSection.createDiv({
 			cls: "chart-container",
 		});
 
@@ -285,7 +285,7 @@ export class TelemetryModal extends Modal {
 
 		// Create bars
 		for (const item of data) {
-			const barContainer = chartContainer.createEl("div", {
+			const barContainer = chartContainer.createDiv({
 				cls: "bar-container",
 			});
 
@@ -296,34 +296,34 @@ export class TelemetryModal extends Modal {
 				: 0;
 
 			// Create stacked bars
-			const promptBar = barContainer.createEl("div", {
+			const promptBar = barContainer.createDiv({
 				cls: "bar prompt-bar",
 				attr: { "data-value": item.promptTokens.toLocaleString() },
 			});
 			promptBar.style.height = `${promptHeight}%`;
 
-			const completionBar = barContainer.createEl("div", {
+			const completionBar = barContainer.createDiv({
 				cls: "bar completion-bar",
 				attr: { "data-value": item.completionTokens.toLocaleString() },
 			});
 			completionBar.style.height = `${completionHeight}%`;
 
 			// Add label
-			barContainer.createEl("div", {
+			barContainer.createDiv({
 				cls: "bar-label",
 				text: this.formatPeriodLabel(item.period, period, true),
 			});
 		}
 
 		// Add legend
-		const legend = chartSection.createEl("div", { cls: "chart-legend" });
-		const promptLegend = legend.createEl("div", { cls: "legend-item" });
-		promptLegend.createEl("div", { cls: "legend-color prompt-color" });
-		promptLegend.createEl("span", { text: "Prompt Tokens" });
+		const legend = chartSection.createDiv({ cls: "chart-legend" });
+		const promptLegend = legend.createDiv({ cls: "legend-item" });
+		promptLegend.createDiv({ cls: "legend-color prompt-color" });
+		promptLegend.createSpan({ text: "Prompt Tokens" });
 
-		const completionLegend = legend.createEl("div", { cls: "legend-item" });
-		completionLegend.createEl("div", { cls: "legend-color completion-color" });
-		completionLegend.createEl("span", { text: "Completion Tokens" });
+		const completionLegend = legend.createDiv({ cls: "legend-item" });
+		completionLegend.createDiv({ cls: "legend-color completion-color" });
+		completionLegend.createSpan({ text: "Completion Tokens" });
 	}
 
 	private formatPeriodLabel(
@@ -414,13 +414,13 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Header section
-		const perfHeader = contentEl.createEl("div", {
+		const perfHeader = contentEl.createDiv({
 			cls: "telemetry-perf-header",
 		});
 		perfHeader.createEl("h3", { text: "Request Performance" });
 
 		// Overall metrics
-		const overallSection = contentEl.createEl("div", {
+		const overallSection = contentEl.createDiv({
 			cls: "telemetry-perf-overall",
 		});
 		const overallTable = overallSection.createEl("table");
@@ -469,7 +469,7 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Per-model performance
-		const modelsSection = contentEl.createEl("div", {
+		const modelsSection = contentEl.createDiv({
 			cls: "telemetry-perf-models",
 		});
 		modelsSection.createEl("h3", { text: "Performance by Model" });
@@ -514,7 +514,7 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Recent requests with performance data
-		const recentSection = contentEl.createEl("div", {
+		const recentSection = contentEl.createDiv({
 			cls: "telemetry-perf-recent",
 		});
 		recentSection.createEl("h3", { text: "Recent Requests" });
@@ -571,13 +571,13 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Header section
-		const errorHeader = contentEl.createEl("div", {
+		const errorHeader = contentEl.createDiv({
 			cls: "telemetry-error-header",
 		});
 		errorHeader.createEl("h3", { text: "Error Statistics" });
 
 		// Overall metrics
-		const overallSection = contentEl.createEl("div", {
+		const overallSection = contentEl.createDiv({
 			cls: "telemetry-error-overall",
 		});
 		const overallTable = overallSection.createEl("table");
@@ -600,7 +600,7 @@ export class TelemetryModal extends Modal {
 		);
 
 		// Error types
-		const typesSection = contentEl.createEl("div", {
+		const typesSection = contentEl.createDiv({
 			cls: "telemetry-error-types",
 		});
 		typesSection.createEl("h3", { text: "Errors by Type" });
@@ -623,7 +623,7 @@ export class TelemetryModal extends Modal {
 		}
 
 		// Recent errors
-		const recentSection = contentEl.createEl("div", {
+		const recentSection = contentEl.createDiv({
 			cls: "telemetry-error-recent",
 		});
 		recentSection.createEl("h3", { text: "Recent Errors" });

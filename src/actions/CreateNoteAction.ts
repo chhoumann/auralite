@@ -139,7 +139,7 @@ export class CreateNoteAction extends Action<
 
 		const note = await context.app.vault.create(noteName, content);
 
-		openFile(context.app, note, {
+		await openFile(context.app, note, {
 			paneType: input.paneType ?? "tab",
 			direction: input.direction ?? undefined,
 			mode: input.mode ?? "default",

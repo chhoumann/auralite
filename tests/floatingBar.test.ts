@@ -10,6 +10,7 @@ interface FakeElement {
 	removed: boolean;
 	textContent: string;
 	createEl(tag: string, options?: { cls?: string }): FakeElement;
+	createDiv(options?: { cls?: string }): FakeElement;
 	empty(): void;
 	show(): void;
 	hide(): void;
@@ -31,6 +32,9 @@ function createFakeElement(tagName: string, cls?: string): FakeElement {
 			const child = createFakeElement(tag, options?.cls);
 			this.children.push(child);
 			return child;
+		},
+		createDiv(options?: { cls?: string }) {
+			return this.createEl("div", options);
 		},
 		empty() {
 			this.children = [];

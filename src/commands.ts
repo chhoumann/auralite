@@ -27,7 +27,7 @@ export function registerCommands(plugin: AuralitePlugin): void {
 					return __IS_DEV__;
 				}
 				if (!checking && __IS_DEV__) {
-					(async () => {
+					void (async () => {
 						await plugin.app.plugins.disablePlugin(plugin.manifest.id);
 						await plugin.app.plugins.enablePlugin(plugin.manifest.id);
 						new Notice("Plugin reloaded");
