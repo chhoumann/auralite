@@ -43,7 +43,11 @@ export class AudioRecorder extends TypedEvents<AudioRecorderEvents> {
 		this.trigger("dataAvailable", event.data);
 	};
 
-	private handleStop = async () => {
+	private handleStop = () => {
+		void this.completeStop();
+	};
+
+	private async completeStop() {
 		const recorder = this.mediaRecorder;
 		if (!recorder) return;
 		const mimeType = recorder.mimeType || "audio/webm";
@@ -59,7 +63,7 @@ export class AudioRecorder extends TypedEvents<AudioRecorderEvents> {
 		} catch (error) {
 			if (this.mediaRecorder === recorder) this.handleError(error);
 		}
-	};
+	}
 
 	private handleError = (error: unknown) => {
 		this.reset();

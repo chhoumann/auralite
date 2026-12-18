@@ -1,4 +1,4 @@
-import type { Editor, TFile, WorkspaceLeaf } from "obsidian";
+import type { Editor, TFile } from "obsidian";
 import * as z from "zod/mini";
 import { DiffReviewView } from "@/components/DiffReviewView";
 import { extractUpdatedContent, mergeEdit } from "@/editContent";
@@ -127,12 +127,12 @@ export class EditAction extends Action<typeof EditAction.inputSchema> {
 			const fail = (error: unknown) => {
 				if (settled) return;
 				settled = true;
-				reject(error);
+				reject(error instanceof Error ? error : new Error(String(error)));
 			};
 
 			const leaf = context.app.workspace.getLeaf("tab");
 			const view = new DiffReviewView(
-				leaf as WorkspaceLeaf,
+				leaf,
 				this.fileContent ?? "",
 				updatedContent,
 				() => {

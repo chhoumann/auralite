@@ -11,9 +11,21 @@ export function renderTemplate(
 		return variables[key];
 	};
 
-	return template.replace(/\{\{(\w+)\}\}/g, (match, key) => {
+	return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
 		const value = getVariable(key);
-		return value != null ? String(value) : match;
+		if (value == null) return match;
+		if (
+			typeof value === "string" ||
+			typeof value === "number" ||
+			typeof value === "boolean" ||
+			typeof value === "bigint"
+		) {
+			return String(value);
+		}
+		if (typeof value === "object") {
+			return JSON.stringify(value) ?? match;
+		}
+		return match;
 	});
 }
 

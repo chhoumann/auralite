@@ -21,7 +21,7 @@
 		"vite": "8.4.2",
 		"vitest": "5.1.2"
 	},
-	"description": "",
+	"description": "Voice-to-text transcription and AI assistant for creating, writing, and editing notes with OpenAI.",
 	"license": "MIT",
 	"scripts": {
 		"dev": "vite build --watch --mode development",

@@ -25,11 +25,9 @@ export class AssistantTask extends Task {
 			this.handleRecordingStarted.bind(this),
 		);
 
-		this.addEvent(
-			this.audioRecorder,
-			"recordingComplete",
-			this.handleRecordingComplete.bind(this),
-		);
+		this.addEvent(this.audioRecorder, "recordingComplete", (data) => {
+			void this.handleRecordingComplete(data);
+		});
 
 		this.addEvent(this.aiManager, "transcriptionComplete", (transcription) => {
 			this.floatingBar?.setStatus(
@@ -59,7 +57,7 @@ export class AssistantTask extends Task {
 			this.floatingBar?.setStatus(`Completed action: ${action}`);
 		});
 
-		this.addEvent(this.aiManager, "processingComplete", async () => {
+		this.addEvent(this.aiManager, "processingComplete", () => {
 			this.floatingBar?.hide();
 		});
 

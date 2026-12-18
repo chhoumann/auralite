@@ -1,4 +1,3 @@
-import type { App } from "obsidian";
 import { Notice, Plugin } from "obsidian";
 import type { AudioRecording } from "./AudioRecorder";
 import { AudioRecorder } from "./AudioRecorder";
@@ -32,7 +31,9 @@ import { AssistantTask } from "./tasks/AssistantTask";
 import { TranscribeTask } from "./tasks/TranscribeTask";
 import { telemetry } from "./telemetry";
 
-declare const __IS_DEV__: boolean;
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export default class AuralitePlugin extends Plugin {
 	declare settings: AuralitePluginSettings;
@@ -70,7 +71,7 @@ export default class AuralitePlugin extends Plugin {
 		this.actionManager.registerAction(new WriteAction());
 		this.actionManager.registerAction(new EditAction());
 		// Only register QuickAddAction if the QuickAdd plugin is available
-		if ((this.app as App).plugins?.plugins?.quickadd) {
+		if (this.app.plugins?.plugins?.quickadd) {
 			this.actionManager.registerAction(new QuickAddAction());
 		}
 	}
@@ -180,13 +181,15 @@ export default class AuralitePlugin extends Plugin {
 		return this.currentTask;
 	}
 
-	override async onunload() {
+	override onunload(): void {
 		try {
 			this.cancelOngoingOperation();
 
 			// Save telemetry data before unloading
 			if (this.settings.TELEMETRY_ENABLED) {
-				await this.saveSettings();
+				void this.saveSettings().catch((error: unknown) => {
+					logger.error("Error during plugin unload", { error });
+				});
 			}
 		} catch (error) {
 			logger.error("Error during plugin unload", { error });
@@ -194,14 +197,18 @@ export default class AuralitePlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		const data = (await this.loadData()) ?? {};
+		const raw: unknown = await this.loadData();
+		const data: Record<string, unknown> = isRecord(raw) ? raw : {};
 		const changes = migrateModels(data);
-		const saved = { ...data, ...changes };
+		const saved: Record<string, unknown> = { ...data, ...changes };
 		const keyChanged = migrateApiKey(this.app, saved);
+		const actionModels = isRecord(saved["actionModels"])
+			? ({ ...saved["actionModels"] } as Record<string, string>)
+			: {};
 		this.settings = {
 			...DEFAULT_SETTINGS,
-			...saved,
-			actionModels: { ...saved.actionModels },
+			...(saved as Partial<AuralitePluginSettings>),
+			actionModels,
 		};
 		if (keyChanged || Object.keys(changes).length) {
 			try {
@@ -215,8 +222,8 @@ export default class AuralitePlugin extends Plugin {
 		}
 
 		// Load telemetry data if available
-		if (data?.telemetryData) {
-			telemetry.loadTokenUsage(data.telemetryData);
+		if (data["telemetryData"]) {
+			telemetry.loadTokenUsage(data["telemetryData"]);
 		}
 	}
 
@@ -287,7 +294,7 @@ export default class AuralitePlugin extends Plugin {
 			return;
 		}
 
-		this.setupCurrentTask(
+		void this.setupCurrentTask(
 			new TranscribeTask(
 				this,
 				this.audioRecorder,
@@ -303,7 +310,7 @@ export default class AuralitePlugin extends Plugin {
 			return;
 		}
 
-		this.setupCurrentTask(
+		void this.setupCurrentTask(
 			new AssistantTask(
 				this,
 				this.audioRecorder,

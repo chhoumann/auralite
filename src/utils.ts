@@ -22,7 +22,7 @@ export function createStreamingInserter(
 	}
 
 	return {
-		insertStreamedContent(chunk: string) {
+		insertStreamedContent: (chunk: string) => {
 			buffer += chunk;
 			const lines = buffer.split("\n");
 
@@ -41,7 +41,7 @@ export function createStreamingInserter(
 
 			options.setCursor?.(lastCursor);
 		},
-		flush() {
+		flush: () => {
 			insertBuffer();
 			options.setCursor?.(lastCursor);
 		},

@@ -3,7 +3,7 @@
 	"name": "Auralite",
 	"version": "1.7.1",
 	"minAppVersion": "1.13.4",
-	"description": "",
+	"description": "Voice-to-text transcription and AI assistant for creating, writing, and editing notes with OpenAI.",
 	"author": "Christian B. B. Houmann",
 	"authorUrl": "https://bagerbach.com",
 	"fundingUrl": "https://buymeacoffee.com/chhoumann",

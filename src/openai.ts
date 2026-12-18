@@ -33,13 +33,23 @@ interface Usage {
 	total_tokens: number;
 }
 
-function readUsage(usage: Usage | null | undefined): Usage | undefined {
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readUsage(usage: unknown): Usage | undefined {
 	if (
-		typeof usage?.prompt_tokens === "number" &&
-		typeof usage.completion_tokens === "number" &&
-		typeof usage.total_tokens === "number"
-	)
-		return usage;
+		isRecord(usage) &&
+		typeof usage["prompt_tokens"] === "number" &&
+		typeof usage["completion_tokens"] === "number" &&
+		typeof usage["total_tokens"] === "number"
+	) {
+		return {
+			prompt_tokens: usage["prompt_tokens"],
+			completion_tokens: usage["completion_tokens"],
+			total_tokens: usage["total_tokens"],
+		};
+	}
 }
 
 function checkFinish(reason: unknown) {
@@ -49,7 +59,9 @@ function checkFinish(reason: unknown) {
 }
 
 // Network chunks can split both UTF-8 characters and SSE event boundaries.
-async function* events(body: ReadableStream<Uint8Array>) {
+async function* events(
+	body: ReadableStream<Uint8Array>,
+): AsyncGenerator<unknown> {
 	const reader = body.getReader();
 	const decoder = new TextDecoder();
 	let pending = "";
@@ -68,7 +80,7 @@ async function* events(body: ReadableStream<Uint8Array>) {
 					.map((line) => line.slice(5).trimStart())
 					.join("\n");
 				if (data === "[DONE]") return;
-				if (data) yield JSON.parse(data);
+				if (data) yield JSON.parse(data) as unknown;
 			}
 		}
 	} finally {
@@ -149,20 +161,17 @@ export class OpenAIClient {
 					`audio.${audio.fileExtension}`,
 				);
 				const response = await this.post("audio/transcriptions", body, signal);
-				const result = await response.json();
-				if (typeof result?.text !== "string")
+				const result: unknown = await response.json();
+				const text = isRecord(result) ? result["text"] : undefined;
+				if (typeof text !== "string")
 					throw new Error("Missing OpenAI transcription");
 				signal.throwIfAborted();
 				this.telemetryRecorder.finishRecording(requestId, {
 					promptTokens: 0,
-					completionTokens: this.telemetryRecorder.estimateTokenCount(
-						result.text,
-					),
-					response: this.telemetryRecorder.isDebugMode()
-						? { text: result.text }
-						: undefined,
+					completionTokens: this.telemetryRecorder.estimateTokenCount(text),
+					response: this.telemetryRecorder.isDebugMode() ? { text } : undefined,
 				});
-				return result.text;
+				return text;
 			},
 			undefined,
 			this.telemetryRecorder,
@@ -200,16 +209,22 @@ export class OpenAIClient {
 					},
 					signal,
 				);
-				const result = await response.json();
-				const choice = result?.choices?.[0];
-				checkFinish(choice?.finish_reason);
-				if (choice?.message?.refusal)
-					throw new Error("OpenAI refused the request");
-				const content: unknown = choice?.message?.content;
+				const result: unknown = await response.json();
+				const choices =
+					isRecord(result) && Array.isArray(result["choices"])
+						? result["choices"]
+						: undefined;
+				const choice = isRecord(choices?.[0]) ? choices[0] : undefined;
+				checkFinish(choice?.["finish_reason"]);
+				const message = isRecord(choice?.["message"])
+					? choice["message"]
+					: undefined;
+				if (message?.["refusal"]) throw new Error("OpenAI refused the request");
+				const content: unknown = message?.["content"];
 				if (typeof content !== "string")
 					throw new Error("Missing OpenAI completion");
 				signal.throwIfAborted();
-				const usage = readUsage(result.usage);
+				const usage = readUsage(isRecord(result) ? result["usage"] : undefined);
 				this.telemetryRecorder.finishRecording(requestId, {
 					promptTokens:
 						usage?.prompt_tokens ??
@@ -265,17 +280,25 @@ export class OpenAIClient {
 			if (!response.body) throw new Error("Missing OpenAI stream");
 			for await (const event of events(response.body)) {
 				signal.throwIfAborted();
-				if (event?.error) throw new Error("OpenAI reported a streaming error");
-				const choice = event?.choices?.[0];
-				if (!choice && event?.usage) {
-					usage = readUsage(event.usage) ?? usage;
+				const record = isRecord(event) ? event : undefined;
+				if (record?.["error"])
+					throw new Error("OpenAI reported a streaming error");
+				const choices = Array.isArray(record?.["choices"])
+					? record["choices"]
+					: undefined;
+				const choice = isRecord(choices?.[0]) ? choices[0] : undefined;
+				if (!choice && record?.["usage"]) {
+					usage = readUsage(record["usage"]) ?? usage;
 					continue;
 				}
-				checkFinish(choice?.finish_reason);
-				if (choice?.delta?.refusal)
+				checkFinish(choice?.["finish_reason"]);
+				const deltaRecord = isRecord(choice?.["delta"])
+					? choice["delta"]
+					: undefined;
+				if (deltaRecord?.["refusal"])
 					throw new Error("OpenAI refused the request");
-				const delta: unknown = choice?.delta?.content;
-				if (!choice?.delta || (delta != null && typeof delta !== "string")) {
+				const delta: unknown = deltaRecord?.["content"];
+				if (!deltaRecord || (delta != null && typeof delta !== "string")) {
 					throw new Error("Invalid OpenAI stream event");
 				}
 				if (delta) {
