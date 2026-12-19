@@ -10,7 +10,7 @@
 	"devDependencies": {
 		"@codemirror/state": "6.7.6",
 		"@codemirror/view": "6.43.13",
-		"@types/node": "24.19.4",
+		"@types/node": "24.19.5",
 		"obsidian": "1.16.0",
 		"obsidian-e2e": "^0.17.0",
 		"obsidian-policy": "0.2.0",
