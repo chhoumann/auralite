@@ -7,13 +7,6 @@ vi.mock("@/logging", () => ({
 	logger: { debug() {}, info() {}, warn() {}, error() {} },
 }));
 
-vi.mock("obsidian", async () => ({
-	...(await import("obsidian-test-kit/stub")),
-	// The kit creates a DOM element when constructing a settings tab.
-	PluginSettingTab: class {
-		update() {}
-	},
-}));
 vi.mock("@/components/FloatingBar", () => ({
 	FloatingBar: class {
 		show() {}
