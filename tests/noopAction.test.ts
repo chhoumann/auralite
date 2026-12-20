@@ -6,13 +6,6 @@ vi.mock("@/logging", () => ({
 	logger: { debug() {}, info() {}, warn() {}, error() {} },
 }));
 
-vi.mock("obsidian", async () => ({
-	...(await import("obsidian-test-kit/stub")),
-	PluginSettingTab: class {
-		update() {}
-	},
-}));
-
 const { default: AuralitePlugin } = await import("../src/main");
 const { AIManager } = await import("../src/ai");
 const { OpenAIClient } = await import("../src/openai");
