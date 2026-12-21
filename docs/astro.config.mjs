@@ -34,6 +34,7 @@ export default defineConfig(
 	createObsidianDocsConfig({
 		name: 'Auralite',
 		slug: 'auralite',
+		icon: 'auralite',
 		tagline: 'Voice transcription and an AI assistant for Obsidian, using your own OpenAI key.',
 		repoUrl: 'https://github.com/chhoumann/auralite',
 		siteUrl: 'https://auralite.obsidian.guide',
