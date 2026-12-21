@@ -83,7 +83,9 @@ pnpm test
 pnpm run build  # Type-check source and tests, then build main.js
 ```
 
-The plugin files are `main.js`, `manifest.json` and `styles.css` at the repository root. CI runs the live suite against Obsidian 1.13.4 and 1.15.1.
+The plugin files are `main.js`, `manifest.json` and `styles.css` at the repository root.
+
+The docs site in `docs/` is its own Astro and Starlight project with its own lockfile. Run `pnpm install` and `pnpm run dev` inside `docs/` to work on it. Its theme in `docs/src/obsidian-guide-theme/` is synced from the obsidian.guide theme kit, so change it there rather than here. CI runs the live suite against Obsidian 1.13.4 and 1.15.1.
 
 ### Live tests
 

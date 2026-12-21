@@ -3,5 +3,5 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
 
-/assets/*
+/_astro/*
   Cache-Control: public, max-age=31536000, immutable

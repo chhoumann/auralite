@@ -175,8 +175,7 @@ dist
 .DS_Store
 .aider*
 .wrangler/
-docs/venv
-docs/site
+docs/.astro/
 
 .obsidian-e2e-*/
 .release-toolkit/
