@@ -167,6 +167,7 @@ export class OpenAIClient {
 					throw new Error("Missing OpenAI transcription");
 				signal.throwIfAborted();
 				this.telemetryRecorder.finishRecording(requestId, {
+					estimatedUsage: true,
 					promptTokens: 0,
 					completionTokens: this.telemetryRecorder.estimateTokenCount(text),
 					response: this.telemetryRecorder.isDebugMode() ? { text } : undefined,
@@ -233,6 +234,7 @@ export class OpenAIClient {
 						usage?.completion_tokens ??
 						this.telemetryRecorder.estimateTokenCount(content),
 					totalTokens: usage?.total_tokens,
+					estimatedUsage: !usage,
 					response: this.telemetryRecorder.isDebugMode()
 						? { content, usage }
 						: undefined,
@@ -311,19 +313,21 @@ export class OpenAIClient {
 			throw cause;
 		} finally {
 			if (this.telemetryRecorder.hasActiveRequest(requestId)) {
+				const estimatedUsage = !usage && (!error || content.length > 0);
 				this.telemetryRecorder.finishRecording(requestId, {
+					estimatedUsage,
 					promptTokens:
 						usage?.prompt_tokens ??
-						(error && !content
-							? 0
-							: this.telemetryRecorder.estimateTokenCount(
+						(estimatedUsage
+							? this.telemetryRecorder.estimateTokenCount(
 									JSON.stringify(messages),
-								)),
+								)
+							: 0),
 					completionTokens:
 						usage?.completion_tokens ??
-						(error && !content
-							? 0
-							: this.telemetryRecorder.estimateTokenCount(content)),
+						(estimatedUsage
+							? this.telemetryRecorder.estimateTokenCount(content)
+							: 0),
 					totalTokens: usage?.total_tokens,
 					error,
 				});

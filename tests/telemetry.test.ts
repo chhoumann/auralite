@@ -10,6 +10,7 @@ const { default: AuralitePlugin } = await import("../src/main");
 const { AIManager } = await import("../src/ai");
 const { OpenAIClient } = await import("../src/openai");
 const { RecordingSession } = await import("../src/RecordingSession");
+const { TelemetryModal } = await import("../src/TelemetryModal");
 const { telemetry } = await import("../src/telemetry");
 const { withTelemetry } = await import("../src/utils/withTelemetry");
 
@@ -129,7 +130,7 @@ describe("Single-seam telemetry accuracy and leak prevention", () => {
 		expect(telemetry.getActiveRequestCount()).toBe(0);
 	});
 
-	test("streaming action records a single streaming telemetry entry with zero leaked active requests", async () => {
+	test("streaming action keeps provider usage and marks only custom pricing as fallback", async () => {
 		const plugin = new AuralitePlugin(new App(), manifest);
 		plugin.loadData = async () => ({
 			OPENAI_API_KEY: "test",
@@ -189,8 +190,109 @@ describe("Single-seam telemetry accuracy and leak prevention", () => {
 			promptTokens: 40,
 			completionTokens: 10,
 			totalTokens: 50,
+			estimatedUsage: false,
+			fallbackPricing: true,
 		});
 		expect(telemetry.getActiveRequestCount()).toBe(0);
+	});
+
+	const entry = {
+		model: "gpt-6-luna",
+		operation: "chat_completion",
+		promptTokens: 1000,
+		completionTokens: 500,
+		totalTokens: 1500,
+	};
+	const timestamp = "2026-01-15T00:00:00.000Z";
+
+	test.each(["gpt-4.1-2025-04-14", "custom", "default"])(
+		"%s uses and flags fallback rates",
+		(model) => {
+			telemetry.recordTokenUsage({ ...entry, model });
+			expect(telemetry.getTokenUsage()[0]).toMatchObject({
+				estimatedCost: 0.002,
+				fallbackPricing: true,
+			});
+		},
+	);
+
+	test("legacy fallback prices retain saved amounts and flag missing prices across saves", async () => {
+		const model = "gpt-4.1-2025-04-14";
+		const saved = {
+			...entry,
+			model,
+			timestamp,
+			estimatedCost: 0.007,
+			requestId: "old",
+		};
+		telemetry.loadTokenUsage([saved, { ...entry, timestamp, model }]);
+		expect(telemetry.getUsageSummary().usageByModel[model]).toMatchObject({
+			estimatedCost: expect.closeTo(0.009, 8),
+			fallbackPricing: true,
+		});
+		await telemetry.saveTokenUsage(async (data) => {
+			expect(data[0]).toMatchObject(saved);
+			telemetry.loadTokenUsage(data);
+		});
+		expect(telemetry.getUsageSummary()).toMatchObject({
+			estimatedCost: expect.closeTo(0.009, 8),
+			fallbackPricing: true,
+			estimatedUsage: false,
+		});
+		expect(telemetry.exportToCSV()).toContain("0.007000,Unknown,Yes");
+	});
+
+	test("saved source flags survive changes to model pricing and legacy stream inference", () => {
+		telemetry.loadTokenUsage([
+			{
+				...entry,
+				timestamp,
+				isStreaming: true,
+				estimatedUsage: false,
+				estimatedCost: 0,
+				fallbackPricing: true,
+			},
+		]);
+		expect(telemetry.getUsageSummary()).toMatchObject({
+			estimatedCost: 0,
+			estimatedUsage: false,
+			fallbackPricing: true,
+		});
+	});
+
+	test("summary labels only affected costs and includes both reasons across models", () => {
+		const text: string[] = [];
+		const container = {
+			createDiv: () => container,
+			createEl(_tag: string, options?: { text?: string }) {
+				if (options?.text) text.push(options.text.replace(/\s+/g, " "));
+				return container;
+			},
+		};
+		function render() {
+			text.length = 0;
+			TelemetryModal.prototype["renderSummaryView"](
+				container as unknown as HTMLElement,
+			);
+			return text.filter((value) =>
+				/estimated tokens|fallback rates/i.test(value),
+			);
+		}
+
+		telemetry.recordTokenUsage(entry);
+		expect(render()).toEqual([]);
+		telemetry.loadTokenUsage([
+			{ ...entry, timestamp, isStreaming: true },
+			{ ...entry, timestamp },
+			{ ...entry, timestamp, model: "custom" },
+		]);
+		expect(render()).toEqual([
+			"Estimated tokens · Fallback rates",
+			"Estimated tokens",
+			"Fallback rates",
+			"Fallback rates",
+			"Estimated tokens",
+		]);
 	});
 
 	test("withTelemetry cleans up leaked unfinished active requests on early return", async () => {
