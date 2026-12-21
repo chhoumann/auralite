@@ -76,6 +76,63 @@ test("a failed secret write keeps the key through a settings save and reload", a
 	).toBe(false);
 });
 
+test("usage statistics label legacy estimates and show saved prices consistently", async () => {
+	const { obsidian } = context();
+	const entry = {
+		timestamp: "2026-01-15T00:00:00Z",
+		operation: "action_write",
+		promptTokens: 1000,
+		completionTokens: 500,
+		totalTokens: 1500,
+	};
+	await loadData({
+		TELEMETRY_ENABLED: false,
+		telemetryData: [
+			{
+				...entry,
+				model: "gpt-4.1-2025-04-14",
+				isStreaming: true,
+				estimatedCost: 0.007,
+			},
+			{ ...entry, model: "gpt-6-luna", completionTokens: 0, totalTokens: 1000 },
+			{
+				...entry,
+				model: "gpt-transcribe",
+				operation: "transcription",
+				promptTokens: 0,
+				totalTokens: 500,
+			},
+		],
+	});
+	onTestFinished(async () => {
+		await obsidian.dev.evalJson(`
+			document.querySelector(".auralite-telemetry")?.closest(".modal-container").querySelector(".modal-bg").click();
+			app.setting.close();
+		`);
+	});
+	const costs = await obsidian.dev.evalJson(`(() => {
+		app.setting.open();
+		app.setting.openTabById("auralite");
+		const tab = app.setting.pluginTabs.find(t => t.id === "auralite").containerEl;
+		Array.from(tab.querySelectorAll("button")).find(b => b.textContent === "View").click();
+		const modal = document.querySelector(".auralite-telemetry");
+		return ["summary", "models", "recent"].map(section =>
+			Array.from(modal.querySelectorAll(".telemetry-" + section + " td:last-child"))
+				.map(cell => cell.innerText.replace(/\\s+/g, " ")).filter(text => text.startsWith("$"))
+		);
+	})()`);
+	const both = "Estimated tokens · Fallback rates";
+	expect(
+		costs,
+		"costs must retain saved amounts and label only uncertain rows",
+	).toEqual([
+		[`$0.0101 ${both}`],
+		[`$0.0070 ${both}`, "$0.0001", "$0.0030 Estimated tokens"],
+		["$0.003000 Estimated tokens", "$0.000100", `$0.007000 ${both}`],
+	]);
+	expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+});
+
 test("clearing usage requires confirmation and persists with tracking disabled", async () => {
 	const { obsidian, plugin } = context();
 	const legacy = {

@@ -4,7 +4,13 @@
 
 import { logger } from "./logging";
 
-export interface TokenUsage {
+export interface UsageCost {
+	estimatedCost: number;
+	estimatedUsage?: boolean;
+	fallbackPricing: boolean;
+}
+
+interface TokenUsage extends Partial<UsageCost> {
 	// Token counts
 	promptTokens: number;
 	completionTokens: number;
@@ -34,14 +40,13 @@ export interface TokenUsage {
 	errorType?: string;
 	errorMessage?: string;
 
-	// Cost metrics
-	estimatedCost?: number;
-
 	// Request debugging (optional - only when debug mode is enabled)
 	requestPayload?: string; // JSON stringified if in debug mode
 }
 
-export interface UsageSummary {
+type PricedUsage = TokenUsage & UsageCost;
+
+interface UsageSummary extends UsageCost {
 	// Token metrics
 	totalPromptTokens: number;
 	totalCompletionTokens: number;
@@ -56,7 +61,7 @@ export interface UsageSummary {
 	// Usage breakdown
 	usageByModel: Record<
 		string,
-		{
+		UsageCost & {
 			promptTokens: number;
 			completionTokens: number;
 			totalTokens: number;
@@ -64,9 +69,6 @@ export interface UsageSummary {
 			avgDuration?: number;
 		}
 	>;
-
-	// Cost metrics
-	estimatedCost: number;
 
 	// Time-based metrics
 	dailyUsage: Record<string, number>;
@@ -83,7 +85,7 @@ export interface UsageSummary {
 }
 
 // Model pricing per 1K tokens (in USD)
-export interface ModelPricing {
+interface ModelPricing {
 	prompt: number;
 	completion: number;
 }
@@ -100,15 +102,13 @@ export interface TimePeriodUsage {
  */
 export class Telemetry {
 	private static instance: Telemetry;
-	private tokenUsage: TokenUsage[] = [];
+	private tokenUsage: PricedUsage[] = [];
 	private enabled = true;
 	private debugMode = false;
 	private maxLogSize = 1000; // Maximum number of records to keep
 
 	// Pricing per 1000 tokens in USD
-	private modelPricing: Record<string, ModelPricing> & {
-		default: ModelPricing;
-	} = {
+	private readonly modelPricing: Record<string, ModelPricing> = {
 		"gpt-6-luna": { prompt: 0.0001, completion: 0.0005 },
 		"gpt-transcribe": { prompt: 0, completion: 0.006 },
 		"gpt-4.1": { prompt: 0.002, completion: 0.008 },
@@ -122,17 +122,32 @@ export class Telemetry {
 		o1: { prompt: 0.001, completion: 0.004 },
 		"o1-mini": { prompt: 0.0002, completion: 0.0008 },
 		"whisper-1": { prompt: 0, completion: 0.006 },
-		// Default for unknown models
-		default: { prompt: 0.001, completion: 0.002 },
 	};
 
 	// Generate a unique ID for each request
 	private requestCounter = 0;
 
-	private getPricing(model: string): ModelPricing {
-		return Object.hasOwn(this.modelPricing, model)
-			? this.modelPricing[model]
-			: this.modelPricing.default;
+	private priceUsage(usage: TokenUsage): PricedUsage {
+		const matched = Object.hasOwn(this.modelPricing, usage.model);
+		const pricing = matched
+			? this.modelPricing[usage.model]
+			: { prompt: 0.001, completion: 0.002 };
+
+		// Older streams and transcriptions normally used estimates. Other legacy
+		// entries cannot tell us whether the provider supplied token counts.
+		const legacyEstimate =
+			(usage.isStreaming || usage.operation === "transcription") &&
+			(!usage.hasError || usage.totalTokens > 0);
+		return {
+			...usage,
+			estimatedCost:
+				usage.estimatedCost ??
+				(usage.promptTokens / 1000) * pricing.prompt +
+					(usage.completionTokens / 1000) * pricing.completion,
+			fallbackPricing: usage.fallbackPricing ?? !matched,
+			estimatedUsage:
+				usage.estimatedUsage ?? (legacyEstimate ? true : undefined),
+		};
 	}
 
 	private rotateIfNeeded(): void {
@@ -201,23 +216,12 @@ export class Telemetry {
 
 		// Add timestamp and any missing fields
 		const now = new Date();
-		const usageWithTimestamp: TokenUsage = {
-			...usage,
-			timestamp: now,
-		};
+		const usageWithTimestamp = this.priceUsage({ ...usage, timestamp: now });
 
 		// Calculate duration if we have start/end times
 		if (usageWithTimestamp.startTime && usageWithTimestamp.endTime) {
 			usageWithTimestamp.duration =
 				usageWithTimestamp.endTime - usageWithTimestamp.startTime;
-		}
-
-		// Calculate estimated cost
-		if (usageWithTimestamp.estimatedCost === undefined) {
-			const pricing = this.getPricing(usage.model);
-			usageWithTimestamp.estimatedCost =
-				(usage.promptTokens / 1000) * pricing.prompt +
-				(usage.completionTokens / 1000) * pricing.completion;
 		}
 
 		this.tokenUsage.push(usageWithTimestamp);
@@ -251,7 +255,7 @@ export class Telemetry {
 	/**
 	 * Get all recorded token usage
 	 */
-	public getTokenUsage(): TokenUsage[] {
+	public getTokenUsage(): PricedUsage[] {
 		return [...this.tokenUsage];
 	}
 
@@ -293,10 +297,7 @@ export class Telemetry {
 					rawTimestamp instanceof Date
 						? new Date(rawTimestamp)
 						: new Date(Number.NaN);
-				return {
-					...record,
-					timestamp,
-				} as TokenUsage;
+				return this.priceUsage({ ...record, timestamp } as TokenUsage);
 			});
 			this.rotateIfNeeded();
 
@@ -319,16 +320,18 @@ export class Telemetry {
 
 			// Operation metrics
 			operationCounts: {},
-			modelCounts: {},
+			modelCounts: Object.create(null),
 
 			streamingCount: 0,
 			nonStreamingCount: 0,
 
 			// Usage breakdown
-			usageByModel: {},
+			usageByModel: Object.create(null),
 
 			// Cost metrics
 			estimatedCost: 0,
+			estimatedUsage: false,
+			fallbackPricing: false,
 
 			// Time-based metrics
 			dailyUsage: {},
@@ -379,6 +382,9 @@ export class Telemetry {
 					completionTokens: 0,
 					totalTokens: 0,
 					requestCount: 0,
+					estimatedCost: 0,
+					estimatedUsage: false,
+					fallbackPricing: false,
 					avgDuration: undefined,
 				};
 			}
@@ -429,15 +435,10 @@ export class Telemetry {
 					(summary.errorsByType[errorType] || 0) + 1;
 			}
 
-			// Cost calculation (use pre-calculated cost if available)
-			if (usage.estimatedCost !== undefined) {
-				summary.estimatedCost += usage.estimatedCost;
-			} else {
-				const pricing = this.getPricing(usage.model);
-				const promptCost = (usage.promptTokens / 1000) * pricing.prompt;
-				const completionCost =
-					(usage.completionTokens / 1000) * pricing.completion;
-				summary.estimatedCost += promptCost + completionCost;
+			for (const total of [summary, modelStats]) {
+				total.estimatedCost += usage.estimatedCost;
+				total.estimatedUsage ||= !!usage.estimatedUsage;
+				total.fallbackPricing ||= usage.fallbackPricing;
 			}
 
 			// Track daily usage
@@ -458,21 +459,6 @@ export class Telemetry {
 				: 0;
 
 		return summary;
-	}
-
-	/**
-	 * Estimate cost of token usage
-	 */
-	public estimateCost(
-		modelName: string,
-		promptTokens: number,
-		completionTokens: number,
-	): number {
-		const pricing = this.getPricing(modelName);
-		return (
-			(promptTokens / 1000) * pricing.prompt +
-			(completionTokens / 1000) * pricing.completion
-		);
 	}
 
 	/**
@@ -551,18 +537,12 @@ export class Telemetry {
 			"Completion Tokens",
 			"Total Tokens",
 			"Est. Cost ($)",
+			"Estimated Tokens",
+			"Fallback Rates",
 		];
 
 		// Create CSV rows
 		const rows = this.tokenUsage.map((usage) => {
-			const cost =
-				usage.estimatedCost ??
-				this.estimateCost(
-					usage.model,
-					usage.promptTokens,
-					usage.completionTokens,
-				);
-
 			return [
 				usage.timestamp.toISOString(),
 				usage.model,
@@ -571,7 +551,13 @@ export class Telemetry {
 				usage.promptTokens,
 				usage.completionTokens,
 				usage.totalTokens,
-				cost.toFixed(6),
+				usage.estimatedCost.toFixed(6),
+				usage.estimatedUsage === undefined
+					? "Unknown"
+					: usage.estimatedUsage
+						? "Yes"
+						: "No",
+				usage.fallbackPricing ? "Yes" : "No",
 			].map((cell) => this.escapeCSVCell(cell));
 		});
 
@@ -590,14 +576,14 @@ export class Telemetry {
 	/**
 	 * Get recent token usage (last n records)
 	 */
-	public getRecentTokenUsage(count: number): TokenUsage[] {
+	public getRecentTokenUsage(count: number): PricedUsage[] {
 		return this.tokenUsage.slice(Math.max(0, this.tokenUsage.length - count));
 	}
 
 	/**
 	 * Get token usage for a specific time period
 	 */
-	public getTokenUsageInPeriod(startTime: Date, endTime: Date): TokenUsage[] {
+	public getTokenUsageInPeriod(startTime: Date, endTime: Date): PricedUsage[] {
 		return this.tokenUsage.filter(
 			(usage) => usage.timestamp >= startTime && usage.timestamp <= endTime,
 		);
@@ -678,6 +664,7 @@ export class Telemetry {
 			promptTokens: number;
 			completionTokens: number;
 			totalTokens?: number;
+			estimatedUsage?: boolean;
 			error?: Error;
 			response?: unknown;
 		},
@@ -699,11 +686,6 @@ export class Telemetry {
 
 		const totalTokens =
 			result.totalTokens ?? result.promptTokens + result.completionTokens;
-
-		const pricing = this.getPricing(requestInfo.model);
-		const estimatedCost =
-			(result.promptTokens / 1000) * pricing.prompt +
-			(result.completionTokens / 1000) * pricing.completion;
 
 		const hasError = !!result.error;
 
@@ -751,7 +733,7 @@ export class Telemetry {
 			hasError,
 			errorType: hasError ? result.error?.name : undefined,
 			errorMessage: hasError ? result.error?.message : undefined,
-			estimatedCost,
+			estimatedUsage: result.estimatedUsage,
 			requestPayload: requestInfo.requestPayload,
 		});
 	}

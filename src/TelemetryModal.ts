@@ -1,5 +1,5 @@
 import { Modal, Notice, SettingGroup } from "obsidian";
-import { type TimePeriodUsage, telemetry } from "./telemetry";
+import { type TimePeriodUsage, type UsageCost, telemetry } from "./telemetry";
 
 export class TelemetryModal extends Modal {
 	private currentView:
@@ -38,9 +38,6 @@ export class TelemetryModal extends Modal {
 						.onClick(() => this.exportTelemetry()),
 				),
 		);
-		this.contentEl.createEl("p", {
-			text: "Token counts and costs are estimates and may differ from OpenAI billing.",
-		});
 		const body = this.contentEl.createDiv();
 		this.renderView(body);
 	}
@@ -108,11 +105,9 @@ export class TelemetryModal extends Modal {
 				.reduce((a, b) => a + b, 0)
 				.toLocaleString(),
 		);
-		this.addTableRow(
-			summaryTable,
-			"Estimated Cost",
-			`$${summary.estimatedCost.toFixed(4)}`,
-		);
+		const costRow = summaryTable.createEl("tr");
+		costRow.createEl("td", { text: "Estimated Cost" });
+		this.addCostCell(costRow, summary, 4);
 
 		// Create models section
 		const modelsSection = contentEl.createDiv({
@@ -146,15 +141,7 @@ export class TelemetryModal extends Modal {
 				text: summary.usageByModel[model].totalTokens.toLocaleString(),
 			});
 
-			// Calculate cost for this model
-			const cost = telemetry.estimateCost(
-				model,
-				summary.usageByModel[model].promptTokens,
-				summary.usageByModel[model].completionTokens,
-			);
-			modelRow.createEl("td", {
-				text: `$${cost.toFixed(4)}`,
-			});
+			this.addCostCell(modelRow, summary.usageByModel[model], 4);
 		}
 
 		// Create operations section
@@ -204,19 +191,26 @@ export class TelemetryModal extends Modal {
 					text: `${usage.totalTokens.toLocaleString()} (${usage.promptTokens.toLocaleString()}/${usage.completionTokens.toLocaleString()})`,
 				});
 
-				// Calculate and show cost
-				const cost = telemetry.estimateCost(
-					usage.model,
-					usage.promptTokens,
-					usage.completionTokens,
-				);
-				row.createEl("td", {
-					text: `$${cost.toFixed(6)}`,
-				});
+				this.addCostCell(row, usage, 6);
 			}
 		} else {
 			recentSection.createEl("p", { text: "No operations recorded yet." });
 		}
+	}
+
+	private addCostCell(
+		row: HTMLTableRowElement,
+		cost: UsageCost,
+		digits: number,
+	) {
+		const cell = row.createEl("td", {
+			text: `$${cost.estimatedCost.toFixed(digits)}`,
+		});
+		const labels = [];
+		if (cost.estimatedUsage) labels.push("Estimated tokens");
+		if (cost.fallbackPricing) labels.push("Fallback rates");
+		if (labels.length)
+			cell.createEl("small", { text: labels.join("\u00a0· ") });
 	}
 
 	private renderTimeBasedView(

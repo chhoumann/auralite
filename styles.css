@@ -276,6 +276,19 @@
 	--diff-removed-text: #a33a3a;
 }
 
+.modal:has(.auralite-telemetry) {
+	width: var(--modal-width);
+}
+
+.auralite-telemetry td {
+	text-wrap: balance;
+}
+
+.auralite-telemetry td small {
+	display: block;
+	color: var(--text-muted);
+}
+
 .auralite-telemetry [class^="telemetry-"] {
 	margin-bottom: 20px;
 	overflow-x: auto;

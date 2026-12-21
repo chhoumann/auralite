@@ -1,5 +1,6 @@
 import { expect, vi, test } from "vitest";
 import { type ChatMessage, OpenAIClient } from "../src/openai";
+import { telemetry } from "../src/telemetry";
 
 const client = new OpenAIClient(() => "test-key");
 const messages: ChatMessage[] = [{ role: "user", content: "Edit my note" }];
@@ -42,7 +43,7 @@ test("no key means no HTTP request, and the next call uses the updated setting",
 	});
 });
 
-test("completion usage is retained", async () => {
+test("provider counts for a known model need no uncertainty labels", async () => {
 	const usage = { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 };
 	const http = vi
 		.spyOn(globalThis, "fetch")
@@ -53,19 +54,51 @@ test("completion usage is retained", async () => {
 		content: "new text",
 		usage,
 	});
+	expect(telemetry.getRecentTokenUsage(1)[0]).toMatchObject({
+		totalTokens: 5,
+		estimatedUsage: false,
+		fallbackPricing: false,
+	});
 	expect(JSON.parse(String(http.mock.calls[0][1]?.body))).toEqual({
 		model: chat.model,
 		messages,
 	});
 });
 
-test("upload preserves filename, bytes and model, leaving multipart boundary to fetch", async () => {
+test("streams without provider counts flag estimated tokens", async () => {
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(
+		new Response(delta("hello") + "data: [DONE]\n\n"),
+	);
+	await Array.fromAsync(client.stream(chat));
+	expect(telemetry.getRecentTokenUsage(1)[0]).toMatchObject({
+		isStreaming: true,
+		completionTokens: 2,
+		estimatedUsage: true,
+		fallbackPricing: false,
+	});
+});
+
+test("chat without usage flags estimated tokens", async () => {
+	vi.spyOn(globalThis, "fetch").mockResolvedValue(completion("hello"));
+	await client.complete(chat);
+	expect(telemetry.getRecentTokenUsage(1)[0]).toMatchObject({
+		completionTokens: 2,
+		estimatedUsage: true,
+	});
+});
+
+test("upload preserves filename, bytes and model and flags estimated transcription tokens", async () => {
 	const http = vi
 		.spyOn(globalThis, "fetch")
 		.mockResolvedValue(Response.json({ text: "hello" }));
 	expect(await client.transcribe("gpt-transcribe", audio, chat.signal)).toBe(
 		"hello",
 	);
+	expect(telemetry.getRecentTokenUsage(1)[0]).toMatchObject({
+		completionTokens: 2,
+		estimatedUsage: true,
+		fallbackPricing: false,
+	});
 	const [url, options] = http.mock.calls[0];
 	expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
 	expect(options?.signal).toBe(chat.signal);
