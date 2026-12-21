@@ -1,7 +1,12 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	"extends": ["./node_modules/obsidian-policy/recommended.json"],
-	"ignorePatterns": [".obsidian-e2e-*/**", ".release-toolkit/**", "main.js"],
+	"ignorePatterns": [
+		".obsidian-e2e-*/**",
+		".release-toolkit/**",
+		"main.js",
+		"docs/**"
+	],
 	"rules": {
 		"typescript/consistent-type-imports": [
 			"warn",
