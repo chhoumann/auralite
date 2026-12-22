@@ -29,11 +29,17 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # astro check rejects TypeScript 7. Drop this once the docs move off astro check.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       docs:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+    # chore, not build: docs bumps must not cut a plugin release.
     commit-message:
-      prefix: build
+      prefix: chore
       include: scope
 
   - package-ecosystem: github-actions
