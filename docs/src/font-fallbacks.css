@@ -1,0 +1,50 @@
+/*
+ * Local stand-ins for Inter, shown until its WOFF2 arrives. They are scaled to
+ * Inter's text width and line metrics, so the swap does not rewrap paragraphs
+ * and shift the page. Android has no Arial, so it uses Roboto.
+ * size-adjust = Inter text width / fallback text width, measured on these docs.
+ * ascent- and descent-override = Inter's 0.96875 and 0.2412, over size-adjust.
+ */
+@font-face {
+	font-family: 'Inter Fallback';
+	font-weight: 100 599;
+	src: local('Arial');
+	size-adjust: 106.1%;
+	ascent-override: 91.3%;
+	descent-override: 22.7%;
+	line-gap-override: 0%;
+}
+@font-face {
+	font-family: 'Inter Fallback';
+	font-weight: 600 900;
+	src: local('Arial Bold');
+	size-adjust: 97%;
+	ascent-override: 99.9%;
+	descent-override: 24.9%;
+	line-gap-override: 0%;
+}
+@font-face {
+	font-family: 'Inter Fallback Android';
+	font-weight: 100 599;
+	src: local('Roboto');
+	size-adjust: 106.6%;
+	ascent-override: 90.9%;
+	descent-override: 22.6%;
+	line-gap-override: 0%;
+}
+@font-face {
+	font-family: 'Inter Fallback Android';
+	font-weight: 600 900;
+	src: local('Roboto Bold');
+	size-adjust: 103.5%;
+	ascent-override: 93.6%;
+	descent-override: 23.3%;
+	line-gap-override: 0%;
+}
+
+/* html:root outranks the theme's own :root token. */
+html:root {
+	--og-font-sans:
+		'Inter Variable', 'Inter Fallback', 'Inter Fallback Android', -apple-system,
+		BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
