@@ -52,4 +52,7 @@ html:root {
 	--og-font-sans:
 		'Inter Variable', 'Inter Fallback', 'Inter Fallback Android', -apple-system,
 		BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	/* The theme's 68ch in Inter. As ch it follows the "0" of whichever font is
+	 * showing, so the text column itself changed width when Inter swapped in. */
+	--og-measure: 42.766em;
 }
