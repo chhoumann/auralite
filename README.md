@@ -11,7 +11,8 @@
 - **🤖 AI Assistant**: Create notes, write content, and edit existing notes using voice commands
 - **📝 Smart Formatting**: Automatic Markdown formatting with Obsidian-style links and LaTeX equations
 - **🔇 Silence Detection**: Automatically stop recording after periods of silence
-- **🎯 Context-Aware**: AI understands your vault structure and note relationships
+- **⚡ QuickAdd Integration**: Run your [QuickAdd](https://quickadd.obsidian.guide/) captures, templates and macros by voice
+- **🎯 Note Context**: Assistant requests can include the open note, the current line or your selection. They also include your QuickAdd choice names when QuickAdd is enabled, and your default note template when creating a note, if you set one. See [what is sent to OpenAI](https://auralite.obsidian.guide/privacy/).
 
 ## 🚀 Quick Start
 
@@ -38,22 +39,26 @@ On upgrade, Auralite copies your existing key to Obsidian’s secret storage and
 ## 🎯 Core Commands
 
 ### Voice Transcription
-**Command**: `Transcribe`
+**Command**: `Auralite: Transcribe`, then `Auralite: Stop Transcription` while recording
 - Speak your thoughts and get formatted text at your cursor
 - Automatic punctuation and paragraph breaks
 - Optionally save the original recording as a vault attachment embedded after the transcript
 - Supports multiple languages and accents
 
 ### AI Assistant
-**Command**: `Toggle AI Assistant Listening`
+**Command**: `Auralite: Start Assistant`, then `Auralite: Stop Assistant` while listening
+
+This is the `Toggle AI Assistant Listening` command, with ID `auralite:toggle-ai-assistant-listening`.
+
 - **Create Notes**: "Create a new note about quantum physics"
 - **Write Content**: "Write a summary of today's meeting"
 - **Edit Text**: "Make the second paragraph more concise"
 - **Add Sections**: "Add a conclusion to this note"
+- **Run QuickAdd Choices**: "Add buy oat milk to my shopping list" runs the matching choice and fills in its values. Requires the QuickAdd plugin. See [Run QuickAdd choices](https://auralite.obsidian.guide/quickadd/).
 
 ### Utility
-**Command**: `Cancel Ongoing Operation`
-- Stop any AI task in progress
+**Command**: `Auralite: Cancel Ongoing Operation`
+- Stop the recording or AI request in progress. The command appears only while something is running.
 
 ### Obsidian CLI
 
@@ -109,7 +114,7 @@ src/
 ├── commands.ts          # Obsidian commands
 ├── ai.ts               # AI integration
 ├── AudioRecorder.ts    # Voice recording
-├── actions/            # AI actions (create, write, edit)
+├── actions/            # AI actions (create, write, edit, QuickAdd)
 ├── tasks/              # Background tasks
 └── components/         # UI components
 ```
@@ -135,5 +140,4 @@ Full documentation is available at [auralite.obsidian.guide](https://auralite.ob
 ## 🤝 Support
 
 - **Issues**: [GitHub Issues](https://github.com/chhoumann/auralite/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/chhoumann/auralite/discussions)
 - **Twitter**: [@chrisbbh](https://twitter.com/chrisbbh)
