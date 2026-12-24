@@ -1,4 +1,5 @@
 // @ts-check
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'astro/config';
 import { createObsidianDocsConfig } from './src/obsidian-guide-theme/config/createObsidianDocsConfig.ts';
 
@@ -30,7 +31,7 @@ const movedFragments = {
 	},
 };
 
-export default defineConfig(
+const config = defineConfig(
 	createObsidianDocsConfig({
 		name: 'Auralite',
 		slug: 'auralite',
@@ -50,6 +51,10 @@ export default defineConfig(
 		],
 		head: [
 			{
+				tag: 'style',
+				content: readFileSync(new URL('./src/font-fallbacks.css', import.meta.url), 'utf8'),
+			},
+			{
 				tag: 'script',
 				content: `(() => {
 	const moved = ${JSON.stringify(movedFragments)};
@@ -61,3 +66,7 @@ export default defineConfig(
 		],
 	}),
 );
+
+// Inline the CSS, so a first visit paints from the HTML response. As a separate
+// file it cost another round trip and shared bandwidth with the font preloads.
+export default { ...config, build: { inlineStylesheets: 'always' } };

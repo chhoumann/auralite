@@ -5,3 +5,12 @@
 
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Pages sends HTML without an ETag, so the default "max-age=0, must-revalidate"
+# downloads the whole page again on every visit. Keep it briefly instead. These
+# two rules match page URLs only, because Pages joins overlapping values.
+/
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
+
+/*/
+  Cache-Control: public, max-age=300, stale-while-revalidate=3600
