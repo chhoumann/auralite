@@ -164,6 +164,40 @@ test("clearing usage requires confirmation and persists with tracking disabled",
 	);
 });
 
+test("silence duration accepts long pauses and persists milliseconds", async () => {
+	const { obsidian, plugin } = context();
+	await loadData({ SILENCE_DETECTION_ENABLED: true, TELEMETRY_ENABLED: false });
+	onTestFinished(async () => {
+		await obsidian.dev.evalJson("app.setting.close()");
+	});
+	const applied = await obsidian.dev.evalJson(`(() => {
+		app.setting.open();
+		app.setting.openTabById("auralite");
+		const tab = app.setting.pluginTabs.find(t => t.id === "auralite").containerEl;
+		const row = Array.from(tab.querySelectorAll(".setting-item")).find(el =>
+			el.querySelector(".setting-item-name")?.textContent === "Silence duration (seconds)");
+		const input = row.querySelector("input");
+		return ["15.125", "", "-1", "0", "NaN"].map(value => {
+			input.value = value;
+			input.dispatchEvent(new Event("input"));
+			input.dispatchEvent(new Event("change"));
+			return app.plugins.plugins.auralite.silenceDetection.silenceDuration;
+		});
+	})()`);
+	expect(applied).toEqual([15125, 15125, 15125, 15125, 15125]);
+	await plugin.waitForData<{ SILENCE_DURATION: number }>(
+		(data) => data.SILENCE_DURATION === 15125,
+	);
+	await obsidian.dev.evalJson("app.setting.close()");
+	await plugin.reload({ waitUntilReady: true });
+	expect(
+		await obsidian.dev.evalJson(
+			"app.plugins.plugins.auralite.silenceDetection.silenceDuration",
+		),
+	).toBe(15125);
+	expect(await obsidian.dev.runtimeErrors()).toEqual([]);
+});
+
 test("loading legacy data.json replaces retiring models on disk and in memory", async () => {
 	const { obsidian, plugin } = context();
 	const legacy = {

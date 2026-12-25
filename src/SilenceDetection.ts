@@ -63,9 +63,15 @@ export class SilenceDetection extends TypedEvents<SilenceDetectionEvents> {
 	private startSilenceTimer() {
 		if (this.silenceTimer) return;
 
-		this.silenceTimer = window.setTimeout(() => {
-			this.trigger("silenceDetected");
-		}, this.silenceDuration);
+		// Browser timers take a signed 32-bit delay. Longer delays wrap to zero.
+		const schedule = (remaining: number) => {
+			const delay = Math.min(remaining, 2 ** 31 - 1);
+			this.silenceTimer = window.setTimeout(() => {
+				if (remaining > delay) schedule(remaining - delay);
+				else this.trigger("silenceDetected");
+			}, delay);
+		};
+		schedule(this.silenceDuration);
 	}
 
 	private resetSilenceTimer() {

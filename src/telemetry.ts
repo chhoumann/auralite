@@ -105,7 +105,6 @@ export class Telemetry {
 	private tokenUsage: PricedUsage[] = [];
 	private enabled = true;
 	private debugMode = false;
-	private maxLogSize = 1000; // Maximum number of records to keep
 
 	// Pricing per 1000 tokens in USD
 	private readonly modelPricing: Record<string, ModelPricing> = {
@@ -148,15 +147,6 @@ export class Telemetry {
 			estimatedUsage:
 				usage.estimatedUsage ?? (legacyEstimate ? true : undefined),
 		};
-	}
-
-	private rotateIfNeeded(): void {
-		if (this.tokenUsage.length > this.maxLogSize) {
-			logger.info(
-				`Telemetry log rotated, keeping last ${this.maxLogSize} records`,
-			);
-			this.tokenUsage = this.tokenUsage.slice(-this.maxLogSize);
-		}
 	}
 
 	private constructor() {}
@@ -225,7 +215,6 @@ export class Telemetry {
 		}
 
 		this.tokenUsage.push(usageWithTimestamp);
-		this.rotateIfNeeded();
 
 		// Log level depends on whether there was an error
 		if (usageWithTimestamp.hasError) {
@@ -299,7 +288,6 @@ export class Telemetry {
 						: new Date(Number.NaN);
 				return this.priceUsage({ ...record, timestamp } as TokenUsage);
 			});
-			this.rotateIfNeeded();
 
 			logger.info(`Loaded ${this.tokenUsage.length} telemetry records`);
 		} catch (error) {

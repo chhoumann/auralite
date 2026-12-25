@@ -21,6 +21,37 @@ describe("Single-seam telemetry accuracy and leak prevention", () => {
 		telemetry.clearTokenUsage();
 	});
 
+	test("retains all usage and totals across recording and reload", async () => {
+		for (let i = 0; i < 1500; i++) {
+			telemetry.recordTokenUsage({
+				requestId: String(i),
+				model: "gpt-4.1",
+				operation: "write",
+				promptTokens: 2,
+				completionTokens: 1,
+				totalTokens: 3,
+			});
+		}
+		const checkHistory = () => {
+			const history = telemetry.getTokenUsage();
+			expect(history).toHaveLength(1500);
+			expect(history[0]?.requestId).toBe("0");
+			expect(telemetry.getUsageSummary()).toMatchObject({
+				totalPromptTokens: 3000,
+				totalCompletionTokens: 1500,
+				totalTokens: 4500,
+				estimatedCost: expect.closeTo(0.018, 6),
+				usageByModel: { "gpt-4.1": { requestCount: 1500, totalTokens: 4500 } },
+			});
+		};
+		checkHistory();
+		await telemetry.saveTokenUsage(async (data) => {
+			telemetry.clearTokenUsage();
+			telemetry.loadTokenUsage(data);
+		});
+		checkHistory();
+	});
+
 	test("a single AIManager.run records exactly one telemetry entry per OpenAI call without 3-4x duplication", async () => {
 		const plugin = new AuralitePlugin(new App(), manifest);
 		plugin.loadData = async () => ({
@@ -331,8 +362,8 @@ describe("Single-seam telemetry accuracy and leak prevention", () => {
 		expect(telemetry.getTokenUsage()).toHaveLength(0);
 	});
 
-	test("loadTokenUsage rotates logs exceeding maxLogSize and exportToCSV escapes dangerous cells", () => {
-		const oversized = Array.from({ length: 1200 }, (_, i) => ({
+	test("loadTokenUsage preserves legacy history and exportToCSV escapes dangerous cells", () => {
+		const history = Array.from({ length: 1200 }, (_, i) => ({
 			timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
 			model: i === 1199 ? '=CMD("calc"),"evil"' : "gpt-6-luna",
 			operation: i === 1199 ? "+sum(A1:A2)\nline2" : "chat_completion",
@@ -341,9 +372,9 @@ describe("Single-seam telemetry accuracy and leak prevention", () => {
 			totalTokens: 15,
 		}));
 
-		telemetry.loadTokenUsage(oversized);
+		telemetry.loadTokenUsage(history);
 		const loaded = telemetry.getTokenUsage();
-		expect(loaded).toHaveLength(1000);
+		expect(loaded).toHaveLength(history.length);
 		expect(loaded[loaded.length - 1].model).toBe('=CMD("calc"),"evil"');
 
 		const csv = telemetry.exportToCSV();
