@@ -6,7 +6,7 @@ import {
 	SecretComponent,
 	Setting,
 	SettingGroup,
-	type SliderComponent,
+	type TextComponent,
 } from "obsidian";
 import type AuralitePlugin from "./main";
 
@@ -134,7 +134,7 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 			this.addPerActionModelSettings();
 
 		const recording = new SettingGroup(containerEl).setHeading("Recording");
-		let duration: SliderComponent;
+		let duration: TextComponent;
 		new Setting(recording.listEl)
 			.setName("Stop after silence")
 			.addToggle((toggle) =>
@@ -148,18 +148,25 @@ export class AuraliteSettingsTab extends PluginSettingTab {
 			);
 		new Setting(recording.listEl)
 			.setName("Silence duration (seconds)")
-			.addSlider((slider) => {
-				duration = slider
-					.setLimits(0.5, 10, 0.1)
-					.setValue(settings.SILENCE_DURATION / 1000)
-					.setDisabled(!settings.SILENCE_DETECTION_ENABLED)
-					.onChange(async (value) => {
-						settings.SILENCE_DURATION = Math.round(value * 1000);
-						plugin.updateSilenceDetectionOptions({
-							silenceDuration: settings.SILENCE_DURATION,
-						});
-						await plugin.saveSettings();
-					});
+			.addText((text) => {
+				duration = text
+					.setValue(String(settings.SILENCE_DURATION / 1000))
+					.setDisabled(!settings.SILENCE_DETECTION_ENABLED);
+				const input = text.inputEl;
+				input.type = "number";
+				input.min = "0.001";
+				input.step = "0.001";
+				input.addEventListener("change", async () => {
+					const silenceDuration = Math.round(input.valueAsNumber * 1000);
+					if (!Number.isSafeInteger(silenceDuration) || silenceDuration <= 0) {
+						text.setValue(String(settings.SILENCE_DURATION / 1000));
+						return;
+					}
+					text.setValue(String(silenceDuration / 1000));
+					settings.SILENCE_DURATION = silenceDuration;
+					plugin.updateSilenceDetectionOptions({ silenceDuration });
+					await plugin.saveSettings();
+				});
 			});
 		new Setting(recording.listEl)
 			.setName("Save audio recordings")
