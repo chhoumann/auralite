@@ -49,11 +49,6 @@ export enum EditActionStatus {
 	ERROR = "error",
 }
 
-export interface EditActionResult {
-	status: EditActionStatus;
-	error?: string;
-}
-
 export class EditAction extends Action<typeof EditAction.inputSchema> {
 	readonly description: string =
 		"Edit the currently open file. Used when user asks for a specific change to be made.";

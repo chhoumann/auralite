@@ -28,9 +28,3 @@ export function renderTemplate(
 		return match;
 	});
 }
-
-export function compileTemplate(
-	template: string,
-): (variables: TemplateVariables) => string {
-	return (variables: TemplateVariables) => renderTemplate(template, variables);
-}

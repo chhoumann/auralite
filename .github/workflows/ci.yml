@@ -18,8 +18,9 @@ jobs:
             node-version: "24"
             build-command: pnpm run build
             lint-command: pnpm run lint
-            # Keep the 1.6.2 bundle savings, including after dependency bumps.
+            # The size limit keeps the 1.6.2 bundle savings, including after dependency bumps.
             check-commands: |
+                pnpm run knip
                 wc -c main.js
                 test "$(wc -c < main.js)" -le 150000
 
