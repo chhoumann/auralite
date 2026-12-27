@@ -1,4 +1,4 @@
 # Match Dependabot's seven-day cooldown.
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
-  - "obsidian-e2e@0.19.1"
+  - "obsidian-e2e@0.19.3"
