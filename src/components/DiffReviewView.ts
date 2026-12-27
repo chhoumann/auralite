@@ -4,7 +4,7 @@ import { EditorView, lineNumbers } from "@codemirror/view";
 import type { WorkspaceLeaf as ObsidianWorkspaceLeaf } from "obsidian";
 import { Component, ItemView, MarkdownRenderer, setIcon } from "obsidian";
 
-export const DIFF_REVIEW_VIEW_TYPE = "auralite-diff-review-view";
+const DIFF_REVIEW_VIEW_TYPE = "auralite-diff-review-view";
 
 export interface DiffReviewViewOptions {
 	signal?: AbortSignal;

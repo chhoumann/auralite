@@ -1,5 +1,5 @@
 // Utility to flatten QuickAdd choices (Capture/Template), including nested Multi
-export type QuickAddChoiceType = "Capture" | "Template" | "Macro" | "Multi";
+type QuickAddChoiceType = "Capture" | "Template" | "Macro" | "Multi";
 
 export interface QuickAddChoice {
 	id: string;
